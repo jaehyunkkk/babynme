@@ -7,8 +7,5 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: validate
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
+      ddl-auto: update   # 처음엔 update 추천 (테이블 자동 생성)
     open-in-view: false
