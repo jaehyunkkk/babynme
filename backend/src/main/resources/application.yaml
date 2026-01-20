@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: app
+
+  datasource:
+    # 인메모리 모드: 컨테이너 재시작 시 데이터가 초기화됩니다.
+    url: jdbc:h2:mem:testdb;MODE=MySQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+
+  h2:
+    console:
+      enabled: true
+      path: /h2-console  # 웹에서 DB를 확인할 수 있는 경로
+
+  jpa:
+    hibernate:
+      ddl-auto: update    # 엔티티를 바탕으로 테이블 자동 생성
+    show-sql: true        # SQL 로그 출력
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.H2Dialect
