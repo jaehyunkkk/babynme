@@ -9,3 +9,12 @@ spring:
     hibernate:
       ddl-auto: update   # 처음엔 update 추천 (테이블 자동 생성)
     open-in-view: false
+
+  springdoc:
+    swagger-ui:
+      path: /swagger
+
+  jwt:
+    secret: ${SECURITY_JWT_SECRET}
+    access-ms: ${SECURITY_JWT_ACCESS_MS}
+    refresh-ms: ${SECURITY_JWT_REFRESH_MS}
