@@ -12,7 +12,8 @@ import java.util.UUID;
 @Table(name="user_refresh_tokens", schema="public",
         indexes = {
                 @Index(name="idx_user_refresh_tokens_user_id", columnList="user_id"),
-                @Index(name="idx_user_refresh_tokens_refresh_token", columnList="refresh_token")
+                @Index(name="idx_user_refresh_tokens_refresh_token", columnList="refresh_token"),
+                @Index(name="idx_user_refresh_tokens_user_device", columnList="user_id, device_id")
         })
 @Getter @Setter
 public class RefreshTokenEntity {
@@ -27,6 +28,9 @@ public class RefreshTokenEntity {
 
     @Column(name="refresh_token", nullable=false, unique = true, columnDefinition="text")
     private String refreshToken;
+
+    @Column(name="device_id")
+    private String deviceId;
 
     @Column(name="expires_at", nullable=false)
     private OffsetDateTime expiresAt;
