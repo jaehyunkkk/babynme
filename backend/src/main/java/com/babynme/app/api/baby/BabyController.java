@@ -2,6 +2,7 @@ package com.babynme.app.api.baby;
 
 import com.babynme.app.api.baby.dto.BabyCreateRequest;
 import com.babynme.app.api.baby.dto.BabyListResponse;
+import com.babynme.app.api.baby.dto.BabyPhotoListResponse;
 import com.babynme.app.api.baby.dto.BabyResponse;
 import com.babynme.app.api.baby.dto.BabyUpdateRequest;
 import com.babynme.app.api.baby.service.BabyService;
@@ -34,6 +35,14 @@ public class BabyController {
     public ResponseEntity<BabyListResponse> getBabies(@PathVariable UUID groupId,
                                                       @AuthenticationPrincipal(expression = "userId") UUID userId) {
         return ResponseEntity.ok(babyService.getBabies(groupId, userId));
+    }
+
+    @GetMapping("/{babyId}/photos")
+    public ResponseEntity<BabyPhotoListResponse> getBabyPhotos(@PathVariable UUID groupId,
+                                                               @PathVariable UUID babyId,
+                                                               @RequestParam(required = false) String cursor,
+                                                               @AuthenticationPrincipal(expression = "userId") UUID userId) {
+        return ResponseEntity.ok(babyService.getBabyPhotos(groupId, babyId, cursor, userId));
     }
 
     @PutMapping(value = "/{babyId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

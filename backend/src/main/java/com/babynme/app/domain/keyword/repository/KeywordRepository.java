@@ -10,5 +10,7 @@ import java.util.UUID;
 public interface KeywordRepository extends JpaRepository<KeywordEntity, UUID> {
     Optional<KeywordEntity> findByGroupIdAndNormalized(UUID groupId, String normalized);
 
+    List<KeywordEntity> findByGroupIdAndNormalizedIn(UUID groupId, java.util.Collection<String> normalizedValues);
+
     List<KeywordEntity> findByGroupId(UUID groupId);
 }
