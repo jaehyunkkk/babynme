@@ -2,6 +2,7 @@ package com.babynme.app.infra.storage;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.UUID;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,6 +25,9 @@ public class S3StorageService implements StorageService {
     @Value("${spring.s3.bucket}")
     private String bucket;
 
+    @Value("${spring.aws.region}")
+    private String region;
+
     @Override
     public String upload(String key, MultipartFile file) throws IOException {
         PutObjectRequest req = PutObjectRequest.builder()
@@ -34,6 +38,27 @@ public class S3StorageService implements StorageService {
 
         s3.putObject(req, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
         return key;
+    }
+
+    @Override
+    public String upload(MultipartFile file) throws IOException {
+        String originalFilename = file.getOriginalFilename();
+        String fileExtension = "";
+        if (originalFilename != null && originalFilename.contains(".")) {
+            fileExtension = originalFilename.substring(originalFilename.lastIndexOf("."));
+        }
+        String key = "images/" + UUID.randomUUID().toString() + fileExtension;
+
+        PutObjectRequest req = PutObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                .contentType(file.getContentType())
+                .build();
+
+        s3.putObject(req, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+
+        // Return full URL
+        return String.format("https://%s.s3.%s.amazonaws.com/%s", bucket, region, key);
     }
 
     @Override
@@ -54,10 +79,30 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
-    public void delete(String key) {
-        if (key == null || key.isBlank()) {
+    public void delete(String keyOrUrl) {
+        if (keyOrUrl == null || keyOrUrl.isBlank()) {
             return;
         }
-        s3.deleteObject(b -> b.bucket(bucket).key(key));
+        
+        String key = keyOrUrl;
+        // If it's a URL, extract the key
+        if (keyOrUrl.startsWith("http")) {
+             try {
+                java.net.URI uri = new java.net.URI(keyOrUrl);
+                String path = uri.getPath();
+                // path starts with /, so remove it to get the key
+                if (path.startsWith("/")) {
+                    key = path.substring(1);
+                } else {
+                    key = path;
+                }
+            } catch (Exception e) {
+                // If parsing fails, treat as key
+                key = keyOrUrl;
+            }
+        }
+
+        String finalKey = key;
+        s3.deleteObject(b -> b.bucket(bucket).key(finalKey));
     }
 }
