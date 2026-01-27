@@ -9,4 +9,5 @@ import java.util.UUID;
 
 public interface MediaFileRepository extends JpaRepository<MediaFileEntity, MediaFileId> {
     List<MediaFileEntity> findByMediaId(UUID mediaId);
+    List<MediaFileEntity> findByMediaIdIn(java.util.Collection<UUID> mediaIds);
 }
