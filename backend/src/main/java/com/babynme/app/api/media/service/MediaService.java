@@ -172,7 +172,7 @@ public class MediaService {
         MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
 
-        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUploadedBy())
+        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUserId())
                 .map(user -> new MediaUserSummary(
                         user.getUserId(),
                         user.getNickname(),
@@ -256,7 +256,7 @@ public class MediaService {
             MediaItemEntity mediaItem = new MediaItemEntity();
             mediaItem.setMediaId(mediaId);
             mediaItem.setGroupId(groupId);
-            mediaItem.setUploadedBy(userId);
+            mediaItem.setUserId(userId);
             mediaItem.setMediaType(mediaType);
             mediaItem.setCaption(item.caption());
             mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);

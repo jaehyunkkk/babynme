@@ -18,10 +18,10 @@ public interface MediaItemRepository extends JpaRepository<MediaItemEntity, UUID
         select m from MediaItemEntity m
         where m.groupId = :groupId
           and m.deletedAt is null
-          and (:startAt is null or m.takenAt >= :startAt)
-          and (:endAt is null or m.takenAt <= :endAt)
+          and (cast(:startAt as timestamp) is null or m.takenAt >= :startAt)
+          and (cast(:endAt as timestamp) is null or m.takenAt <= :endAt)
           and (
-            :cursorTakenAt is null
+            cast(:cursorTakenAt as timestamp) is null
             or m.takenAt < :cursorTakenAt
             or (m.takenAt = :cursorTakenAt and m.mediaId < :cursorMediaId)
           )
