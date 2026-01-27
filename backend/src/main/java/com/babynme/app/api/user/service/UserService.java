@@ -5,11 +5,15 @@ import com.babynme.app.api.user.dto.UserResponse;
 import com.babynme.app.api.user.dto.UserUpdateRequest;
 import com.babynme.app.domain.token.repository.RefreshTokenRepository;
 import com.babynme.app.domain.user.repository.UserRepository;
+import com.babynme.app.infra.storage.StorageService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -24,32 +28,46 @@ public class UserService {
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
+    private final StorageService storageService;
+
+    private static final Duration PROFILE_URL_TTL = Duration.ofMinutes(15);
 
     public UserService(UserRepository userRepository,
                        RefreshTokenRepository refreshTokenRepository,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       StorageService storageService) {
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.passwordEncoder = passwordEncoder;
+        this.storageService = storageService;
     }
 
-    public UserResponse updateMe(UUID userId, UserUpdateRequest req) {
+    public UserResponse updateMe(UUID userId, UserUpdateRequest req, MultipartFile profileImage) {
         var user = userRepository.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "User not found"));
 
-        user.setNickname(req.nickname());
-        // TODO: Update after S3 upload is integrated.
-        user.setProfileImageUrl(req.profileImageUrl());
+        if (req.nickname() != null) {
+            user.setNickname(req.nickname());
+        }
+        if (profileImage != null && !profileImage.isEmpty()) {
+            String key = buildProfileKey(userId, profileImage.getOriginalFilename());
+            try {
+                storageService.upload(key, profileImage);
+            } catch (IOException e) {
+                throw new ResponseStatusException(BAD_REQUEST, "Profile image upload failed");
+            }
+            user.setProfileImageUrl(key);
+        }
         user.setUpdatedAt(OffsetDateTime.now());
 
-        return new UserResponse(user.getEmail(), user.getNickname(), user.getProfileImageUrl());
+        return toUserResponse(user);
     }
 
     @Transactional(readOnly = true)
     public UserResponse getMe(UUID userId) {
         var user = userRepository.findByUserIdAndDeletedAtIsNull(userId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "User not found"));
-        return new UserResponse(user.getEmail(), user.getNickname(), user.getProfileImageUrl());
+        return toUserResponse(user);
     }
 
     public void softDeleteMe(UUID userId) {
@@ -77,5 +95,26 @@ public class UserService {
         OffsetDateTime now = OffsetDateTime.now();
         user.setUpdatedAt(now);
         refreshTokenRepository.revokeAllByUserId(userId, now);
+    }
+
+    private UserResponse toUserResponse(com.babynme.app.domain.user.entity.UserEntity user) {
+        String profileUrl = storageService.presignGetUrl(user.getProfileImageUrl(), PROFILE_URL_TTL);
+        return new UserResponse(user.getEmail(), user.getNickname(), profileUrl);
+    }
+
+    private static String buildProfileKey(UUID userId, String originalFilename) {
+        String extension = fileExtension(originalFilename);
+        return "profiles/" + userId + "/" + UUID.randomUUID() + extension;
+    }
+
+    private static String fileExtension(String originalFilename) {
+        if (originalFilename == null) {
+            return ".bin";
+        }
+        int idx = originalFilename.lastIndexOf('.');
+        if (idx < 0 || idx == originalFilename.length() - 1) {
+            return ".bin";
+        }
+        return originalFilename.substring(idx);
     }
 }

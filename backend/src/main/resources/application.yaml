@@ -7,7 +7,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update   # 처음엔 update 추천 (테이블 자동 생성)
+      ddl-auto: update
     open-in-view: false
 
   springdoc:
@@ -18,3 +18,10 @@ spring:
     secret: ${SECURITY_JWT_SECRET}
     access-ms: ${SECURITY_JWT_ACCESS_MS}
     refresh-ms: ${SECURITY_JWT_REFRESH_MS}
+
+  aws:
+    region: ${AWS_REGION}
+    accessKeyId: ${AWS_ACCESS_KEY_ID}
+    secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
+  s3:
+    bucket: ${S3_BUCKET}

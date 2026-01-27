@@ -1,0 +1,468 @@
+package com.babynme.app.api.media.service;
+
+import com.babynme.app.api.media.dto.MediaAlbumItemResponse;
+import com.babynme.app.api.media.dto.MediaAlbumResponse;
+import com.babynme.app.api.media.dto.MediaBatchFileResponse;
+import com.babynme.app.api.media.dto.MediaBatchFilesResponse;
+import com.babynme.app.api.media.dto.MediaBatchItemRequest;
+import com.babynme.app.api.media.dto.MediaBatchItemResponse;
+import com.babynme.app.api.media.dto.MediaBatchResponse;
+import com.babynme.app.api.media.dto.MediaCaptionRequest;
+import com.babynme.app.api.media.dto.MediaCaptionResponse;
+import com.babynme.app.api.media.dto.MediaDetailResponse;
+import com.babynme.app.api.media.dto.MediaUserSummary;
+import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
+import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
+import com.babynme.app.domain.media.entity.MediaFileEntity;
+import com.babynme.app.domain.media.entity.MediaItemEntity;
+import com.babynme.app.domain.media.repository.MediaFileRepository;
+import com.babynme.app.domain.media.repository.MediaItemRepository;
+import com.babynme.app.domain.user.repository.UserRepository;
+import com.babynme.app.infra.storage.StorageService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+import static org.springframework.http.HttpStatus.NOT_FOUND;
+
+@Service
+@Transactional
+public class MediaService {
+    private static final Duration MEDIA_URL_TTL = Duration.ofMinutes(15);
+    private static final int PAGE_SIZE = 20;
+    private static final DateTimeFormatter CURSOR_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
+    private final MediaItemRepository mediaItemRepository;
+    private final MediaFileRepository mediaFileRepository;
+    private final UserRepository userRepository;
+    private final IdempotencyRequestRepository idempotencyRepository;
+    private final StorageService storageService;
+    private final GroupAccessService groupAccessService;
+    private final ObjectMapper objectMapper;
+
+    public MediaService(MediaItemRepository mediaItemRepository,
+                        MediaFileRepository mediaFileRepository,
+                        UserRepository userRepository,
+                        IdempotencyRequestRepository idempotencyRepository,
+                        StorageService storageService,
+                        GroupAccessService groupAccessService,
+                        ObjectMapper objectMapper) {
+        this.mediaItemRepository = mediaItemRepository;
+        this.mediaFileRepository = mediaFileRepository;
+        this.userRepository = userRepository;
+        this.idempotencyRepository = idempotencyRepository;
+        this.storageService = storageService;
+        this.groupAccessService = groupAccessService;
+        this.objectMapper = objectMapper;
+    }
+
+    public MediaBatchResponse uploadBatch(UUID groupId,
+                                          UUID userId,
+                                          String itemsJson,
+                                          List<MultipartFile> files,
+                                          UUID idempotencyKey) {
+        groupAccessService.ensureWriteMember(groupId, userId);
+
+        //중복 작업 방지 위한 캐싱, 요청 헤더에 idempotencyKey 필요, 일단 사용 안 할 듯
+        Optional<MediaBatchResponse> cached = loadIdempotency(userId, groupId, idempotencyKey);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
+        List<MediaBatchItemRequest> items = parseItems(itemsJson);
+        Map<String, MultipartFile> fileMap = mapFiles(files);
+        List<MediaBatchItemResponse> results = new ArrayList<>();
+        OffsetDateTime now = OffsetDateTime.now();
+
+        for (MediaBatchItemRequest item : items) {
+            MediaBatchItemResponse result = handleItem(groupId, userId, item, fileMap, now);
+            results.add(result);
+        }
+
+        MediaBatchResponse response = new MediaBatchResponse(results);
+        saveIdempotency(userId, groupId, idempotencyKey, response, now);
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public MediaAlbumResponse getAlbums(UUID groupId,
+                                        UUID userId,
+                                        String cursor,
+                                        LocalDate startDate,
+                                        LocalDate endDate) {
+        groupAccessService.ensureMember(groupId, userId);
+
+        OffsetDateTime cursorTakenAt = null;
+        UUID cursorMediaId = null;
+        if (cursor != null && !cursor.isBlank()) {
+            Cursor parsed = parseCursor(cursor);
+            cursorTakenAt = parsed.takenAt;
+            cursorMediaId = parsed.mediaId;
+        }
+
+        OffsetDateTime startAt = null;
+        OffsetDateTime endAt = null;
+        if (startDate != null) {
+            startAt = OffsetDateTime.of(startDate.atStartOfDay(), ZoneOffset.UTC);
+        }
+        if (endDate != null) {
+            LocalDateTime endOfDay = endDate.plusDays(1).atStartOfDay().minusNanos(1);
+            endAt = OffsetDateTime.of(endOfDay, ZoneOffset.UTC);
+        }
+
+        if (startAt != null || endAt != null) {
+            cursorTakenAt = null;
+            cursorMediaId = null;
+        }
+
+        List<MediaItemEntity> page = mediaItemRepository.findPage(
+                groupId,
+                cursorTakenAt,
+                cursorMediaId,
+                startAt,
+                endAt,
+                PageRequest.of(0, PAGE_SIZE)
+        );
+
+        List<MediaAlbumItemResponse> items = new ArrayList<>();
+        for (MediaItemEntity item : page) {
+            items.add(new MediaAlbumItemResponse(
+                    item.getMediaId(),
+                    item.getMediaType(),
+                    item.getCaption(),
+                    item.getTakenAt(),
+                    storageService.presignGetUrl(item.getStorageUrl(), MEDIA_URL_TTL),
+                    storageService.presignGetUrl(item.getThumbUrl(), MEDIA_URL_TTL)
+            ));
+        }
+
+        String nextCursor = null;
+        if ((startAt == null && endAt == null) && page.size() == PAGE_SIZE) {
+            MediaItemEntity last = page.get(page.size() - 1);
+            nextCursor = formatCursor(last.getTakenAt(), last.getMediaId());
+        }
+
+        return new MediaAlbumResponse(items, nextCursor);
+    }
+
+    @Transactional(readOnly = true)
+    public MediaDetailResponse getMediaDetail(UUID groupId, UUID userId, UUID mediaId) {
+        groupAccessService.ensureMember(groupId, userId);
+
+        MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
+
+        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUploadedBy())
+                .map(user -> new MediaUserSummary(
+                        user.getUserId(),
+                        user.getNickname(),
+                        storageService.presignGetUrl(user.getProfileImageUrl(), MEDIA_URL_TTL)
+                ))
+                .orElse(null);
+
+        return new MediaDetailResponse(
+                item.getMediaId(),
+                item.getMediaType(),
+                item.getCaption(),
+                item.getTakenAt(),
+                storageService.presignGetUrl(item.getStorageUrl(), MEDIA_URL_TTL),
+                storageService.presignGetUrl(item.getThumbUrl(), MEDIA_URL_TTL),
+                uploadedBy
+        );
+    }
+
+    public MediaCaptionResponse updateCaption(UUID groupId, UUID userId, UUID mediaId, MediaCaptionRequest req) {
+        groupAccessService.ensureWriteMember(groupId, userId);
+
+        MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
+        item.setCaption(req.caption());
+        item.setUpdatedAt(OffsetDateTime.now());
+        return new MediaCaptionResponse(mediaId, item.getCaption());
+    }
+
+    public void deleteMedia(UUID groupId, UUID userId, UUID mediaId) {
+        groupAccessService.ensureWriteMember(groupId, userId);
+
+        MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
+        OffsetDateTime now = OffsetDateTime.now();
+        item.setDeletedAt(now);
+        item.setUpdatedAt(now);
+    }
+
+    private MediaBatchItemResponse handleItem(UUID groupId,
+                                              UUID userId,
+                                              MediaBatchItemRequest item,
+                                              Map<String, MultipartFile> fileMap,
+                                              OffsetDateTime now) {
+        String frontKey = item.files() != null && item.files().front() != null
+                ? item.files().front().clientFileKey()
+                : null;
+        String rearKey = item.files() != null && item.files().rear() != null
+                ? item.files().rear().clientFileKey()
+                : null;
+
+        boolean frontRequested = frontKey != null && !frontKey.isBlank();
+        boolean rearRequested = rearKey != null && !rearKey.isBlank();
+
+        MultipartFile frontFile = frontRequested ? fileMap.get(frontKey) : null;
+        MultipartFile rearFile = rearRequested ? fileMap.get(rearKey) : null;
+
+        if (!frontRequested && !rearRequested) {
+            return new MediaBatchItemResponse(null, "FAILED",
+                    new MediaBatchFilesResponse(
+                            new MediaBatchFileResponse("SKIPPED", null, null),
+                            new MediaBatchFileResponse("SKIPPED", null, null)
+                    ),
+                    null
+            );
+        }
+
+        UUID mediaId = UUID.randomUUID();
+        String mediaType = resolveMediaType(item.mediaType(), frontFile, rearFile, rearRequested);
+
+        UploadOutcome frontOutcome = uploadFile(groupId, mediaId, "front", frontFile, frontRequested);
+        UploadOutcome rearOutcome = uploadFile(groupId, mediaId, "rear", rearFile, rearRequested);
+
+        boolean anySuccess = "SUCCESS".equals(frontOutcome.status) || "SUCCESS".equals(rearOutcome.status);
+        String itemStatus = (("FAILED".equals(frontOutcome.status) && frontRequested)
+                || ("FAILED".equals(rearOutcome.status) && rearRequested))
+                ? "FAILED"
+                : "SUCCESS";
+
+        String coverThumbUrl = null;
+        if (anySuccess) {
+            MediaItemEntity mediaItem = new MediaItemEntity();
+            mediaItem.setMediaId(mediaId);
+            mediaItem.setGroupId(groupId);
+            mediaItem.setUploadedBy(userId);
+            mediaItem.setMediaType(mediaType);
+            mediaItem.setCaption(item.caption());
+            mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);
+            mediaItem.setCreatedAt(now);
+            mediaItem.setUpdatedAt(now);
+
+            String representativeKey = "SUCCESS".equals(rearOutcome.status) ? rearOutcome.key : frontOutcome.key;
+            mediaItem.setStorageUrl(representativeKey);
+            mediaItem.setThumbUrl(null);
+            mediaItemRepository.save(mediaItem);
+
+            if ("SUCCESS".equals(frontOutcome.status)) {
+                mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
+            }
+            if ("SUCCESS".equals(rearOutcome.status)) {
+                mediaFileRepository.save(buildMediaFile(mediaId, "REAR", rearOutcome.key, null, now));
+            }
+
+            if (mediaItem.getThumbUrl() != null) {
+                coverThumbUrl = storageService.presignGetUrl(mediaItem.getThumbUrl(), MEDIA_URL_TTL);
+            }
+        } else {
+            mediaId = null;
+            itemStatus = "FAILED";
+        }
+
+        MediaBatchFileResponse frontResponse = new MediaBatchFileResponse(
+                frontOutcome.status,
+                storageService.presignGetUrl(frontOutcome.key, MEDIA_URL_TTL),
+                storageService.presignGetUrl(frontOutcome.thumbKey, MEDIA_URL_TTL)
+        );
+        MediaBatchFileResponse rearResponse = new MediaBatchFileResponse(
+                rearOutcome.status,
+                storageService.presignGetUrl(rearOutcome.key, MEDIA_URL_TTL),
+                storageService.presignGetUrl(rearOutcome.thumbKey, MEDIA_URL_TTL)
+        );
+
+        return new MediaBatchItemResponse(
+                mediaId,
+                itemStatus,
+                new MediaBatchFilesResponse(frontResponse, rearResponse),
+                coverThumbUrl
+        );
+    }
+
+    private MediaFileEntity buildMediaFile(UUID mediaId,
+                                           String variant,
+                                           String storageKey,
+                                           String thumbKey,
+                                           OffsetDateTime now) {
+        MediaFileEntity file = new MediaFileEntity();
+        file.setMediaId(mediaId);
+        file.setVariant(variant);
+        file.setStorageUrl(storageKey);
+        file.setThumbUrl(thumbKey);
+        file.setCreatedAt(now);
+        file.setUpdatedAt(now);
+        return file;
+    }
+
+    private UploadOutcome uploadFile(UUID groupId,
+                                     UUID mediaId,
+                                     String variant,
+                                     MultipartFile file,
+                                     boolean requested) {
+        if (!requested) {
+            return new UploadOutcome("SKIPPED", null, null);
+        }
+        if (file == null || file.isEmpty()) {
+            return new UploadOutcome("FAILED", null, null);
+        }
+        String key = buildMediaKey(groupId, mediaId, variant, file.getOriginalFilename());
+        try {
+            storageService.upload(key, file);
+            return new UploadOutcome("SUCCESS", key, null);
+        } catch (IOException e) {
+            return new UploadOutcome("FAILED", null, null);
+        }
+    }
+
+    private String resolveMediaType(String value,
+                                       MultipartFile frontFile,
+                                       MultipartFile rearFile,
+                                       boolean rearRequested) {
+        if (value != null && !value.isBlank()) {
+            return value.toUpperCase();
+        }
+        if (rearRequested || rearFile != null) {
+            return "DUAL";
+        }
+        if (frontFile != null && frontFile.getContentType() != null
+                && frontFile.getContentType().startsWith("video/")) {
+            return "VIDEO";
+        }
+        return "PHOTO";
+    }
+
+    private List<MediaBatchItemRequest> parseItems(String itemsJson) {
+        if (itemsJson == null || itemsJson.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "items is required");
+        }
+        try {
+            return objectMapper.readValue(itemsJson, new TypeReference<List<MediaBatchItemRequest>>() {});
+        } catch (JsonProcessingException e) {
+            throw new ResponseStatusException(BAD_REQUEST, "items parse failed");
+        }
+    }
+
+    private Map<String, MultipartFile> mapFiles(List<MultipartFile> files) {
+        Map<String, MultipartFile> map = new HashMap<>();
+        if (files == null) {
+            return map;
+        }
+        for (MultipartFile file : files) {
+            if (file == null) {
+                continue;
+            }
+            String key = file.getOriginalFilename();
+            if (key == null || key.isBlank()) {
+                key = file.getName();
+            }
+            if (key != null && !key.isBlank()) {
+                map.put(key, file);
+            }
+        }
+        return map;
+    }
+
+    private Optional<MediaBatchResponse> loadIdempotency(UUID userId, UUID groupId, UUID idempotencyKey) {
+        if (idempotencyKey == null) {
+            return Optional.empty();
+        }
+        return idempotencyRepository.findByUserIdAndGroupIdAndIdempotencyKey(userId, groupId, idempotencyKey)
+                .filter(entry -> entry.getExpiresAt().isAfter(OffsetDateTime.now()))
+                .map(entry -> {
+                    try {
+                        return objectMapper.readValue(entry.getResponseJson(), MediaBatchResponse.class);
+                    } catch (JsonProcessingException e) {
+                        return null;
+                    }
+                });
+    }
+
+    private void saveIdempotency(UUID userId,
+                                 UUID groupId,
+                                 UUID idempotencyKey,
+                                 MediaBatchResponse response,
+                                 OffsetDateTime now) {
+        if (idempotencyKey == null) {
+            return;
+        }
+        IdempotencyRequestEntity entry = new IdempotencyRequestEntity();
+        entry.setUserId(userId);
+        entry.setGroupId(groupId);
+        entry.setIdempotencyKey(idempotencyKey);
+        entry.setCreatedAt(now);
+        entry.setExpiresAt(now.plusHours(24));
+        try {
+            entry.setResponseJson(objectMapper.writeValueAsString(response));
+        } catch (JsonProcessingException e) {
+            return;
+        }
+        idempotencyRepository.save(entry);
+    }
+
+    private static String buildMediaKey(UUID groupId, UUID mediaId, String variant, String originalFilename) {
+        String extension = fileExtension(originalFilename);
+        String side = "rear".equalsIgnoreCase(variant) || "REAR".equalsIgnoreCase(variant) ? "rear" : "front";
+        return "groups/" + groupId + "/media/" + mediaId + "/" + side + "/" + UUID.randomUUID() + extension;
+    }
+
+    private static String fileExtension(String originalFilename) {
+        if (originalFilename == null) {
+            return ".bin";
+        }
+        int idx = originalFilename.lastIndexOf('.');
+        if (idx < 0 || idx == originalFilename.length() - 1) {
+            return ".bin";
+        }
+        return originalFilename.substring(idx);
+    }
+
+    private static String formatCursor(OffsetDateTime takenAt, UUID mediaId) {
+        if (takenAt == null || mediaId == null) {
+            return null;
+        }
+        String ts = CURSOR_FORMATTER.format(takenAt.atZoneSameInstant(ZoneOffset.UTC));
+        return ts + "_" + mediaId;
+    }
+
+    private static Cursor parseCursor(String cursor) {
+        String[] parts = cursor.split("_", 2);
+        if (parts.length != 2) {
+            throw new ResponseStatusException(BAD_REQUEST, "Invalid cursor");
+        }
+        try {
+            LocalDateTime ts = LocalDateTime.parse(parts[0], CURSOR_FORMATTER);
+            OffsetDateTime takenAt = OffsetDateTime.of(ts, ZoneOffset.UTC);
+            UUID mediaId = UUID.fromString(parts[1]);
+            return new Cursor(takenAt, mediaId);
+        } catch (Exception e) {
+            throw new ResponseStatusException(BAD_REQUEST, "Invalid cursor");
+        }
+    }
+
+    private record UploadOutcome(String status, String key, String thumbKey) {}
+
+    private record Cursor(OffsetDateTime takenAt, UUID mediaId) {}
+}

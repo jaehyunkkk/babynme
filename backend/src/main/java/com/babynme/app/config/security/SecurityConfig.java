@@ -26,18 +26,14 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",
-                                "/swagger-ui.html"
-                        ).permitAll()
-                        .requestMatchers(
+                                "/swagger-ui.html",
+
+                                "/*",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
                                 "/api/v1/auth/signup",
-                                "/api/auth/login",
-                                "/api/auth/refresh",
-                                "/api/auth/signup",
-                                "/auth/login",
-                                "/auth/refresh",
-                                "/auth/signup"
+                                "/groups/**",
+                                "/api/v1/groups/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
