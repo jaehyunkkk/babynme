@@ -17,7 +17,7 @@ import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/groups/{groupId}/babies")
+@RequestMapping("/api/v1/groups/{groupId}/babies")
 public class BabyController {
 
     private final BabyService babyService;
