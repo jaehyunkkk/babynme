@@ -42,6 +42,7 @@ public class AuthController {
             @RequestBody LoginRequest req,
             @RequestHeader(value = "X-Device-ID", required = false) String deviceId
     ) {
+        System.out.println("AuthController.login called with email: " + req.email() + ", deviceId: " + deviceId);
         var result = authService.login(req.email(), req.password(), deviceId);
         return ResponseEntity.ok(new LoginResponse(
                 result.accessToken(),

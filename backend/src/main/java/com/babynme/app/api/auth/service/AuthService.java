@@ -5,6 +5,7 @@ import com.babynme.app.config.security.JwtTokenProvider;
 import com.babynme.app.domain.token.entity.RefreshTokenEntity;
 import com.babynme.app.domain.token.repository.RefreshTokenRepository;
 import com.babynme.app.domain.user.repository.UserRepository;
+import com.babynme.app.infra.storage.StorageService;
 import io.jsonwebtoken.JwtException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -15,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -32,17 +35,22 @@ public class AuthService {
     private final RefreshTokenRepository rtRepo;
     private final JwtTokenProvider jwt;
     private final PasswordEncoder passwordEncoder;
+    private final StorageService storageService;
+
+    private static final Duration PROFILE_URL_TTL = Duration.ofMinutes(15);
 
     public AuthService(AuthenticationManager authenticationManager,
                        UserRepository userRepo,
                        RefreshTokenRepository rtRepo,
                        JwtTokenProvider jwt,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       StorageService storageService) {
         this.authenticationManager = authenticationManager;
         this.userRepo = userRepo;
         this.rtRepo = rtRepo;
         this.jwt = jwt;
         this.passwordEncoder = passwordEncoder;
+        this.storageService = storageService;
     }
 
     public LoginResult signupMultipart(com.babynme.app.api.auth.dto.SignupData data,
@@ -58,12 +66,17 @@ public class AuthService {
         user.setPassword(passwordEncoder.encode(data.password()));
         user.setNickname(data.nickname());
         // TODO: Save fcmToken after adding a column.
-        String profileImageUrl = null;
+        String profileImageKey = null;
         if (profileImage != null && !profileImage.isEmpty()) {
-            // TODO: Upload profile image to S3 and store the URL.
-            profileImageUrl = "https://dummy.local/profile.jpg";
+            String key = buildProfileKey(user.getUserId(), profileImage.getOriginalFilename());
+            try {
+                storageService.upload(key, profileImage);
+                profileImageKey = key;
+            } catch (IOException e) {
+                throw new ResponseStatusException(BAD_REQUEST, "Profile image upload failed");
+            }
         }
-        user.setProfileImageUrl(profileImageUrl);
+        user.setProfileImageUrl(profileImageKey);
         OffsetDateTime now = OffsetDateTime.now();
         user.setCreatedAt(now);
         user.setUpdatedAt(now);
@@ -137,7 +150,8 @@ public class AuthService {
     }
 
     private UserResponse toUserResponse(com.babynme.app.domain.user.entity.UserEntity user) {
-        return new UserResponse(user.getEmail(), user.getNickname(), user.getProfileImageUrl());
+        String profileUrl = storageService.presignGetUrl(user.getProfileImageUrl(), PROFILE_URL_TTL);
+        return new UserResponse(user.getEmail(), user.getNickname(), profileUrl);
     }
 
     private void saveRefreshToken(com.babynme.app.domain.user.entity.UserEntity user,
@@ -155,6 +169,22 @@ public class AuthService {
         e.setCreatedAt(now);
         e.setDeviceId(normalizedDeviceId);
         rtRepo.save(e);
+    }
+
+    private static String buildProfileKey(UUID userId, String originalFilename) {
+        String extension = fileExtension(originalFilename);
+        return "profiles/" + userId + "/" + UUID.randomUUID() + extension;
+    }
+
+    private static String fileExtension(String originalFilename) {
+        if (originalFilename == null) {
+            return ".bin";
+        }
+        int idx = originalFilename.lastIndexOf('.');
+        if (idx < 0 || idx == originalFilename.length() - 1) {
+            return ".bin";
+        }
+        return originalFilename.substring(idx);
     }
 
     public record LoginResult(String accessToken, String refreshToken, UserResponse user) {}
