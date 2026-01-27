@@ -1,86 +1,73 @@
 package com.babynme.app.api.auth;
 
 import com.babynme.app.api.auth.dto.LoginRequest;
+import com.babynme.app.api.auth.dto.RefreshRequest;
+import com.babynme.app.api.auth.dto.SignupData;
+import com.babynme.app.api.auth.dto.LoginResponse;
 import com.babynme.app.api.auth.dto.TokenResponse;
 import com.babynme.app.api.auth.service.AuthService;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.*;
+import com.babynme.app.config.security.CustomUserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-
-import java.time.Duration;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
-@RequestMapping("/api/auth")
+@RequestMapping({"/api/v1/auth"})
 public class AuthController {
 
-    private static final String REFRESH_COOKIE_NAME = "refreshToken";
-
     private final AuthService authService;
-
-    // 운영 HTTPS면 true 권장. 로컬 http 테스트면 false 필요.
-    @Value("${security.cookie.secure:false}")
-    private boolean cookieSecure;
-
-    @Value("${security.cookie.same-site:Lax}")
-    private String sameSite;
 
     public AuthController(AuthService authService) {
         this.authService = authService;
     }
 
+    @PostMapping(value = "/signup", consumes = "multipart/form-data")
+    public ResponseEntity<LoginResponse> signup(
+            @RequestPart("data") SignupData data,
+            @RequestPart(value = "profile_image", required = false) MultipartFile profileImage,
+            @RequestHeader(value = "X-Device-ID", required = false) String deviceId
+    ) {
+        var result = authService.signupMultipart(data, profileImage, deviceId);
+        return ResponseEntity.status(HttpStatus.CREATED).body(new LoginResponse(
+                result.accessToken(),
+                result.refreshToken(),
+                result.user()
+        ));
+    }
+
     @PostMapping("/login")
-    public ResponseEntity<TokenResponse> login(@RequestBody LoginRequest req) {
-        var result = authService.login(req.email(), req.password());
-
-        // refresh 만료시간을 maxAge로 변환 (대략적으로)
-        long maxAgeSec = Duration.between(java.time.OffsetDateTime.now(), result.refreshExpiresAt()).getSeconds();
-        if (maxAgeSec < 0) maxAgeSec = 0;
-
-        ResponseCookie refreshCookie = ResponseCookie.from(REFRESH_COOKIE_NAME, result.refreshToken())
-                .httpOnly(true)
-                .secure(cookieSecure)
-                .path("/api/auth")   // refresh/logout에서만 쿠키 전송되게 제한(권장)
-                .sameSite(sameSite)  // "Lax" or "None"(크로스사이트면 None + Secure 필요)
-                .maxAge(maxAgeSec)
-                .build();
-
-        return ResponseEntity.ok()
-                .header(HttpHeaders.SET_COOKIE, refreshCookie.toString())
-                .body(new TokenResponse(result.accessToken()));
+    public ResponseEntity<LoginResponse> login(
+            @RequestBody LoginRequest req,
+            @RequestHeader(value = "X-Device-ID", required = false) String deviceId
+    ) {
+        var result = authService.login(req.email(), req.password(), deviceId);
+        return ResponseEntity.ok(new LoginResponse(
+                result.accessToken(),
+                result.refreshToken(),
+                result.user()
+        ));
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<TokenResponse> refresh(HttpServletRequest request) {
-        String refreshToken = readCookie(request, REFRESH_COOKIE_NAME);
-        String newAccess = authService.refresh(refreshToken);
-        return ResponseEntity.ok(new TokenResponse(newAccess));
+    public ResponseEntity<TokenResponse> refresh(
+            @RequestBody RefreshRequest req,
+            @RequestHeader(value = "X-Device-ID", required = false) String deviceId
+    ) {
+        var result = authService.refresh(req.refreshToken(), deviceId);
+        return ResponseEntity.ok(new TokenResponse(
+                result.accessToken(),
+                result.refreshToken()
+        ));
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(HttpServletRequest request) {
-        String refreshToken = readCookie(request, REFRESH_COOKIE_NAME);
-        authService.logout(refreshToken);
-
-        // 쿠키 삭제
-        ResponseCookie deleteCookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
-                .httpOnly(true)
-                .secure(cookieSecure)
-                .path("/api/auth")
-                .sameSite(sameSite)
-                .maxAge(0)
-                .build();
-
-        return ResponseEntity.noContent()
-                .header(HttpHeaders.SET_COOKIE, deleteCookie.toString())
-                .build();
-    }
-
-    private String readCookie(HttpServletRequest req, String name) {
-        if (req.getCookies() == null) return null;
-        for (var c : req.getCookies()) {
-            if (name.equals(c.getName())) return c.getValue();
-        }
-        return null;
+    public ResponseEntity<Void> logout(
+            @AuthenticationPrincipal CustomUserPrincipal principal,
+            @RequestHeader("X-Device-ID") String deviceId
+    ) {
+        authService.logout(principal.getUserId(), deviceId);
+        return ResponseEntity.ok().build();
     }
 }

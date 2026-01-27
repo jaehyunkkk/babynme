@@ -10,7 +10,10 @@ import java.util.UUID;
 
 public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity, UUID> {
 
-    Optional<RefreshTokenEntity> findByRefreshToken(String refreshToken);
+    Optional<RefreshTokenEntity> findByRefreshTokenAndRevokedAtIsNullAndExpiresAtAfter(
+            String refreshToken,
+            OffsetDateTime now
+    );
 
     @Modifying
     @Query("""
@@ -20,4 +23,25 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
            and t.revokedAt is null
     """)
     int revokeByToken(@Param("token") String token, @Param("now") OffsetDateTime now);
+
+    @Modifying
+    @Query("""
+        update RefreshTokenEntity t
+           set t.revokedAt = :now
+         where t.user.userId = :userId
+           and t.deviceId = :deviceId
+           and t.revokedAt is null
+    """)
+    int revokeByUserIdAndDeviceId(@Param("userId") UUID userId,
+                                  @Param("deviceId") String deviceId,
+                                  @Param("now") OffsetDateTime now);
+
+    @Modifying
+    @Query("""
+        update RefreshTokenEntity t
+           set t.revokedAt = :now
+         where t.user.userId = :userId
+           and t.revokedAt is null
+    """)
+    int revokeAllByUserId(@Param("userId") UUID userId, @Param("now") OffsetDateTime now);
 }

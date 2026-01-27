@@ -24,7 +24,6 @@ public class CustomUserPrincipal implements UserDetails {
     }
 
     public static CustomUserPrincipal from(UserEntity user) {
-        // 지금은 ROLE_USER 고정. 나중에 group_members.role로 확장 가능
         return new CustomUserPrincipal(
                 user.getUserId(),
                 user.getEmail(),

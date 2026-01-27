@@ -29,24 +29,27 @@ public class JwtTokenProvider {
         this.refreshMs = refreshMs;
     }
 
-    public String createAccessToken(UUID userId, String email) {
-        return createToken(userId, email, accessMs, "access");
+    public String createAccessToken(UUID userId, String email, String nickname) {
+        return createToken(userId, email, nickname, accessMs, "access");
     }
 
     public String createRefreshToken(UUID userId, String email) {
-        return createToken(userId, email, refreshMs, "refresh");
+        return createToken(userId, email, null, refreshMs, "refresh");
     }
 
-    private String createToken(UUID userId, String email, long ttlMs, String typ) {
+    private String createToken(UUID userId, String email, String nickname, long ttlMs, String typ) {
         long nowMs = System.currentTimeMillis();
-        return Jwts.builder()
+        JwtBuilder builder = Jwts.builder()
                 .setSubject(userId.toString())
                 .claim("email", email)
-                .claim("typ", typ)
                 .setIssuedAt(new Date(nowMs))
                 .setExpiration(new Date(nowMs + ttlMs))
-                .signWith(key, SignatureAlgorithm.HS256)
-                .compact();
+                .signWith(key, SignatureAlgorithm.HS256);
+        if ("access".equals(typ) && nickname != null && !nickname.isBlank()) {
+            builder.claim("nickname", nickname);
+        }
+        builder.claim("typ", typ);
+        return builder.compact();
     }
 
     public Claims parse(String token) {
