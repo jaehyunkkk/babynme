@@ -15,8 +15,12 @@ import com.babynme.app.domain.keyword.entity.KeywordEntity;
 import com.babynme.app.domain.keyword.repository.KeywordEmbeddingJdbcRepository;
 import com.babynme.app.domain.keyword.repository.KeywordRepository;
 import com.babynme.app.domain.keyword.repository.MediaKeywordRepository;
-import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.HDBSCAN;
+import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.HDBSCANLinearMemory;
+import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.PointerDensityHierarchyRepresentationResult;
+import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.extraction.HDBSCANHierarchyExtraction;
 import de.lmu.ifi.dbs.elki.data.DoubleVector;
+import de.lmu.ifi.dbs.elki.data.Clustering;
+import de.lmu.ifi.dbs.elki.data.model.DendrogramModel;
 import de.lmu.ifi.dbs.elki.data.type.TypeUtil;
 import de.lmu.ifi.dbs.elki.database.Database;
 import de.lmu.ifi.dbs.elki.database.StaticArrayDatabase;
@@ -25,8 +29,6 @@ import de.lmu.ifi.dbs.elki.database.ids.DBIDRange;
 import de.lmu.ifi.dbs.elki.database.relation.Relation;
 import de.lmu.ifi.dbs.elki.datasource.ArrayAdapterDatabaseConnection;
 import de.lmu.ifi.dbs.elki.distance.distancefunction.CosineDistanceFunction;
-import de.lmu.ifi.dbs.elki.result.Clustering;
-import de.lmu.ifi.dbs.elki.data.model.Model;
 import de.lmu.ifi.dbs.elki.data.Cluster;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -212,18 +214,21 @@ public class ClusteringBatchService {
             database.initialize();
 
             Relation<DoubleVector> relation = database.getRelation(TypeUtil.DOUBLE_VECTOR_FIELD);
-            HDBSCAN<DoubleVector> hdbscan = new HDBSCAN<>(CosineDistanceFunction.STATIC, MIN_SAMPLES, MIN_CLUSTER_SIZE);
-            Clustering<Model> clustering = hdbscan.run(database, relation);
+            HDBSCANLinearMemory<DoubleVector> hdbscan =
+                    new HDBSCANLinearMemory<>(CosineDistanceFunction.STATIC, MIN_SAMPLES);
+            PointerDensityHierarchyRepresentationResult hierarchy = hdbscan.run(database, relation);
+            HDBSCANHierarchyExtraction extractor = new HDBSCANHierarchyExtraction(hdbscan, MIN_CLUSTER_SIZE, false);
+            Clustering<DendrogramModel> clustering = extractor.run(hierarchy);
             DBIDRange range = (DBIDRange) relation.getDBIDs();
 
             List<ClusterBucket> clusters = new ArrayList<>();
-            for (Cluster<Model> cluster : clustering.getAllClusters()) {
+            for (Cluster<DendrogramModel> cluster : clustering.getAllClusters()) {
                 if (cluster.isNoise()) {
                     continue;
                 }
                 List<EmbeddingItem> members = new ArrayList<>();
                 for (DBIDIter iter = cluster.getIDs().iter(); iter.valid(); iter.advance()) {
-                    int index = range.index(iter);
+                    int index = range.getOffset(iter);
                     if (index >= 0 && index < items.size()) {
                         members.add(items.get(index));
                     }
