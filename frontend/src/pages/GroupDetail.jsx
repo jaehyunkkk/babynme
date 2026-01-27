@@ -1,0 +1,281 @@
+import React, { useEffect, useState } from 'react';
+import { Container, Row, Col, Card, Button, Modal, Form, Nav, Tab, Badge } from 'react-bootstrap';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { getBabies, createBaby, deleteBaby } from '../api/baby';
+import { getAlbums, uploadMediaBatch } from '../api/media';
+import { getInviteCodes, getGroupMembers } from '../api/group';
+
+const GroupDetail = () => {
+  const { groupId } = useParams();
+  const navigate = useNavigate();
+  const { logout } = useAuth(); // AuthContext에서 logout 가져오기
+  const [babies, setBabies] = useState([]);
+  const [albums, setAlbums] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [inviteCodes, setInviteCodes] = useState(null);
+  
+  // Modals state
+  const [showBabyModal, setShowBabyModal] = useState(false);
+  const [showMediaModal, setShowMediaModal] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
+
+  // Form states
+  const [babyForm, setBabyForm] = useState({ babyName: '', birthDate: '', gender: 'M' });
+  const [babyPhoto, setBabyPhoto] = useState(null);
+  const [mediaFiles, setMediaFiles] = useState([]);
+  const [caption, setCaption] = useState('');
+
+  const fetchData = async () => {
+    try {
+      console.log('Fetching group details for:', groupId);
+      const [babiesRes, albumsRes, membersRes, inviteRes] = await Promise.all([
+        getBabies(groupId),
+        getAlbums(groupId),
+        getGroupMembers(groupId),
+        getInviteCodes(groupId)
+      ]);
+      console.log('Babies:', babiesRes.data);
+      console.log('Albums:', albumsRes.data);
+      console.log('Members:', membersRes.data);
+      console.log('Invite Codes:', inviteRes.data);
+
+      setBabies(babiesRes.data.babies || []);
+      setAlbums(albumsRes.data.items || []);
+      setMembers(membersRes.data.members || []);
+      setInviteCodes(inviteRes.data);
+    } catch (err) {
+      console.error('Failed to fetch group details:', err);
+      // alert('그룹 정보를 불러오는데 실패했습니다.');
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, [groupId]);
+
+  const handleBabySubmit = async (e) => {
+    e.preventDefault();
+    const data = new FormData();
+    data.append('data', new Blob([JSON.stringify(babyForm)], { type: 'application/json' }));
+    if (babyPhoto) data.append('baby_picture', babyPhoto);
+
+    try {
+      await createBaby(groupId, data);
+      setShowBabyModal(false);
+      fetchData();
+    } catch (err) {
+      alert('아기 등록 실패');
+    }
+  };
+
+  const handleMediaSubmit = async (e) => {
+    e.preventDefault();
+    const data = new FormData();
+    
+    const items = mediaFiles.map(file => ({
+      mediaType: 'PHOTO',
+      caption: caption,
+      takenAt: new Date().toISOString(),
+      files: {
+        front: { clientFileKey: file.name },
+        rear: null
+      }
+    }));
+
+    data.append('items', JSON.stringify(items));
+    mediaFiles.forEach(file => {
+      data.append('files', file);
+    });
+
+    try {
+      await uploadMediaBatch(groupId, data);
+      setShowMediaModal(false);
+      setMediaFiles([]);
+      setCaption('');
+      fetchData();
+    } catch (err) {
+      alert('미디어 업로드 실패');
+    }
+  };
+
+  const handleLogout = () => {
+      logout();
+      navigate('/login');
+  };
+
+  return (
+    <Container className="py-4">
+      <div className="d-flex justify-content-between align-items-center mb-4">
+        {/* 뒤로가기 버튼 대신 로그아웃 버튼 배치 (대시보드가 자동 리다이렉트하므로 뒤로가기는 무의미) */}
+        <h2 className="mb-0">그룹 관리</h2>
+        <div>
+            <Button variant="info" className="me-2" onClick={() => setShowInviteModal(true)}>초대 코드</Button>
+            <Button variant="outline-danger" onClick={handleLogout}>로그아웃</Button>
+        </div>
+      </div>
+
+      <Tab.Container defaultActiveKey="babies">
+        <Nav variant="pills" className="mb-4 justify-content-center">
+          <Nav.Item><Nav.Link eventKey="babies">아기 목록</Nav.Link></Nav.Item>
+          <Nav.Item><Nav.Link eventKey="media">앨범</Nav.Link></Nav.Item>
+          <Nav.Item><Nav.Link eventKey="members">멤버</Nav.Link></Nav.Item>
+        </Nav>
+
+        <Tab.Content>
+          {/* Babies Tab */}
+          <Tab.Pane eventKey="babies">
+            <div className="d-flex justify-content-end mb-3">
+              <Button variant="primary" onClick={() => setShowBabyModal(true)}>아기 추가</Button>
+            </div>
+            <Row>
+              {babies.map(baby => (
+                <Col key={baby.babyId} md={4} className="mb-3">
+                  <Card className="shadow-sm border-0 text-center p-3 h-100">
+                    <div className="mx-auto mb-3" style={{ width: '100px', height: '100px', overflow: 'hidden', borderRadius: '50%' }}>
+                      <img src={baby.pictureUrl || 'https://via.placeholder.com/100'} alt={baby.babyName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                    <Card.Body>
+                      <Card.Title>{baby.babyName}</Card.Title>
+                      <Card.Text className="text-muted">
+                        {baby.birthDate} ({baby.gender === 'M' ? '남아' : '여아'})
+                      </Card.Text>
+                      <Button variant="outline-danger" size="sm" onClick={async () => {
+                        if (window.confirm('삭제하시겠습니까?')) {
+                          await deleteBaby(groupId, baby.babyId);
+                          fetchData();
+                        }
+                      }}>삭제</Button>
+                    </Card.Body>
+                  </Card>
+                </Col>
+              ))}
+            </Row>
+          </Tab.Pane>
+
+          {/* Media Tab */}
+          <Tab.Pane eventKey="media">
+            <div className="d-flex justify-content-end mb-3">
+              <Button variant="success" onClick={() => setShowMediaModal(true)}>미디어 업로드</Button>
+            </div>
+            <Row>
+              {albums.map(media => (
+                <Col key={media.mediaId} xs={6} md={3} className="mb-3">
+                  <Card className="h-100 border-0 shadow-sm overflow-hidden">
+                    <img src={media.thumbUrl || media.storageUrl} alt="media" style={{ height: '150px', objectFit: 'cover' }} />
+                    <Card.Body className="p-2">
+                      <small className="text-muted d-block">{new Date(media.takenAt).toLocaleDateString()}</small>
+                      <p className="small mb-0 text-truncate">{media.caption}</p>
+                    </Card.Body>
+                  </Card>
+                </Col>
+              ))}
+            </Row>
+          </Tab.Pane>
+
+          {/* Members Tab */}
+          <Tab.Pane eventKey="members">
+            <Card className="shadow-sm border-0">
+              <Card.Body>
+                <ul className="list-unstyled mb-0">
+                  {members.map(member => (
+                    <li key={member.userId} className="d-flex justify-content-between align-items-center p-3 border-bottom last-child-border-0">
+                      <div className="d-flex align-items-center">
+                        <img src={member.profileImageUrl || 'https://via.placeholder.com/40'} alt="p" className="rounded-circle me-3" style={{ width: '40px', height: '40px', objectFit: 'cover' }} />
+                        <div>
+                          <strong>{member.nickname}</strong>
+                          <div className="text-muted small">{member.relation}</div>
+                        </div>
+                      </div>
+                      <Badge bg={member.role === 'OWNER' ? 'danger' : 'secondary'}>{member.role}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              </Card.Body>
+            </Card>
+          </Tab.Pane>
+        </Tab.Content>
+      </Tab.Container>
+
+      {/* Baby Create Modal */}
+      <Modal show={showBabyModal} onHide={() => setShowBabyModal(false)}>
+        <Modal.Header closeButton><Modal.Title>아기 등록</Modal.Title></Modal.Header>
+        <Modal.Body>
+          <Form onSubmit={handleBabySubmit}>
+            <Form.Group className="mb-3">
+              <Form.Label>이름</Form.Label>
+              <Form.Control required type="text" onChange={e => setBabyForm({...babyForm, babyName: e.target.value})} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>생일</Form.Label>
+              <Form.Control required type="date" onChange={e => setBabyForm({...babyForm, birthDate: e.target.value})} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>성별</Form.Label>
+              <Form.Select onChange={e => setBabyForm({...babyForm, gender: e.target.value})}>
+                <option value="M">남아</option>
+                <option value="F">여아</option>
+              </Form.Select>
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>사진</Form.Label>
+              <Form.Control type="file" onChange={e => setBabyPhoto(e.target.files[0])} />
+            </Form.Group>
+            <Button variant="primary" type="submit" className="w-100">등록하기</Button>
+          </Form>
+        </Modal.Body>
+      </Modal>
+
+      {/* Media Upload Modal */}
+      <Modal show={showMediaModal} onHide={() => setShowMediaModal(false)}>
+        <Modal.Header closeButton><Modal.Title>미디어 업로드</Modal.Title></Modal.Header>
+        <Modal.Body>
+          <Form onSubmit={handleMediaSubmit}>
+            <Form.Group className="mb-3">
+              <Form.Label>파일 선택 (여러 장 가능)</Form.Label>
+              <Form.Control required type="file" multiple onChange={e => setMediaFiles(Array.from(e.target.files))} />
+            </Form.Group>
+            <Form.Group className="mb-3">
+              <Form.Label>설명</Form.Label>
+              <Form.Control as="textarea" rows={2} value={caption} onChange={e => setCaption(e.target.value)} />
+            </Form.Group>
+            <Button variant="success" type="submit" className="w-100">업로드</Button>
+          </Form>
+        </Modal.Body>
+      </Modal>
+
+      {/* Invite Code Modal */}
+      <Modal show={showInviteModal} onHide={() => setShowInviteModal(false)}>
+        <Modal.Header closeButton><Modal.Title>그룹 초대 코드</Modal.Title></Modal.Header>
+        <Modal.Body>
+          {inviteCodes && (
+            <>
+              <div className="mb-3 p-3 bg-light rounded">
+                <label className="text-muted small d-block">멤버용 초대 코드</label>
+                <div className="d-flex justify-content-between align-items-center">
+                  <code className="h5 mb-0 text-primary">{inviteCodes.inviteCodeMember}</code>
+                  <Button size="sm" variant="outline-primary" onClick={() => {
+                    navigator.clipboard.writeText(inviteCodes.inviteCodeMember);
+                    alert('복사되었습니다.');
+                  }}>복사</Button>
+                </div>
+              </div>
+              <div className="p-3 bg-light rounded">
+                <label className="text-muted small d-block">뷰어용 초대 코드</label>
+                <div className="d-flex justify-content-between align-items-center">
+                  <code className="h5 mb-0 text-secondary">{inviteCodes.inviteCodeViewer}</code>
+                  <Button size="sm" variant="outline-secondary" onClick={() => {
+                    navigator.clipboard.writeText(inviteCodes.inviteCodeViewer);
+                    alert('복사되었습니다.');
+                  }}>복사</Button>
+                </div>
+              </div>
+            </>
+          )}
+        </Modal.Body>
+      </Modal>
+    </Container>
+  );
+};
+
+export default GroupDetail;
