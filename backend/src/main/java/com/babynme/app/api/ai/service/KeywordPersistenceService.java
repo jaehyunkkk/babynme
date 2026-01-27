@@ -26,11 +26,12 @@ public class KeywordPersistenceService {
     }
 
     @Transactional
-    public void upsertKeywords(UUID groupId, UUID mediaId, List<KeywordCandidate> candidates) {
+    public List<KeywordEntity> upsertKeywords(UUID groupId, UUID mediaId, List<KeywordCandidate> candidates) {
         if (candidates == null || candidates.isEmpty()) {
-            return;
+            return List.of();
         }
         OffsetDateTime now = OffsetDateTime.now();
+        List<KeywordEntity> result = new java.util.ArrayList<>();
         for (KeywordCandidate candidate : candidates) {
             if (candidate == null || candidate.value() == null) {
                 continue;
@@ -49,6 +50,8 @@ public class KeywordPersistenceService {
                         created.setCreatedAt(now);
                         return keywordRepository.save(created);
                     });
+            
+            result.add(keyword);
 
             MediaKeywordEntity mk = mediaKeywordRepository.findByMediaIdAndKeywordId(mediaId, keyword.getKeywordId())
                     .orElseGet(() -> {
@@ -62,5 +65,6 @@ public class KeywordPersistenceService {
             mk.setConfidence((float) candidate.confidence());
             mediaKeywordRepository.save(mk);
         }
+        return result;
     }
 }
