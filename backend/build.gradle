@@ -47,6 +47,7 @@ dependencies {
 	implementation "software.amazon.awssdk:s3"
 
 	implementation 'org.apache.commons:commons-lang3:3.12.0'
+	implementation 'de.lmu.ifi.dbs.elki:elki:0.8.0'
 }
 
 tasks.named('test') {
