@@ -24,7 +24,7 @@ const GroupDetail = () => {
   const [babyForm, setBabyForm] = useState({ babyName: '', birthDate: '', gender: 'M' });
   const [babyPhoto, setBabyPhoto] = useState(null);
   const [mediaFiles, setMediaFiles] = useState([]);
-  const [caption, setCaption] = useState('');
+  const [fileCaptions, setFileCaptions] = useState({}); // Changed from single caption state
 
   const fetchData = async () => {
     try {
@@ -69,13 +69,30 @@ const GroupDetail = () => {
     }
   };
 
+  const handleMediaFileChange = (e) => {
+    const files = Array.from(e.target.files);
+    setMediaFiles(files);
+    const newCaptions = {};
+    files.forEach(file => {
+      newCaptions[file.name] = '';
+    });
+    setFileCaptions(newCaptions);
+  };
+
+  const handleCaptionChange = (fileName, value) => {
+    setFileCaptions(prevCaptions => ({
+      ...prevCaptions,
+      [fileName]: value
+    }));
+  };
+
   const handleMediaSubmit = async (e) => {
     e.preventDefault();
     const data = new FormData();
     
     const items = mediaFiles.map(file => ({
       mediaType: 'PHOTO',
-      caption: caption,
+      caption: fileCaptions[file.name] || '', // Use individual caption
       takenAt: new Date().toISOString(),
       files: {
         front: { clientFileKey: file.name },
@@ -92,7 +109,7 @@ const GroupDetail = () => {
       await uploadMediaBatch(groupId, data);
       setShowMediaModal(false);
       setMediaFiles([]);
-      setCaption('');
+      setFileCaptions({}); // Reset captions state
       fetchData();
     } catch (err) {
       alert('미디어 업로드 실패');
@@ -233,12 +250,26 @@ const GroupDetail = () => {
           <Form onSubmit={handleMediaSubmit}>
             <Form.Group className="mb-3">
               <Form.Label>파일 선택 (여러 장 가능)</Form.Label>
-              <Form.Control required type="file" multiple onChange={e => setMediaFiles(Array.from(e.target.files))} />
+              <Form.Control required type="file" multiple onChange={handleMediaFileChange} />
             </Form.Group>
-            <Form.Group className="mb-3">
-              <Form.Label>설명</Form.Label>
-              <Form.Control as="textarea" rows={2} value={caption} onChange={e => setCaption(e.target.value)} />
-            </Form.Group>
+            
+            {mediaFiles.length > 0 && (
+                <div className="mb-3">
+                    <Form.Label>사진별 설명</Form.Label>
+                    {mediaFiles.map((file) => (
+                        <Form.Group key={file.name} className="mb-2">
+                            <Form.Label className="small mb-1">{file.name}</Form.Label>
+                            <Form.Control
+                                as="textarea"
+                                rows={1}
+                                value={fileCaptions[file.name] || ''}
+                                onChange={(e) => handleCaptionChange(file.name, e.target.value)}
+                            />
+                        </Form.Group>
+                    ))}
+                </div>
+            )}
+
             <Button variant="success" type="submit" className="w-100">업로드</Button>
           </Form>
         </Modal.Body>
