@@ -12,6 +12,7 @@ import com.babynme.app.api.media.dto.MediaCaptionResponse;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.ai.service.AiEnqueueService;
+import com.babynme.app.api.media.service.FaceRecognitionService; // New import
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
@@ -61,6 +62,7 @@ public class MediaService {
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
     private final AiEnqueueService aiEnqueueService;
+    private final FaceRecognitionService faceRecognitionService; // New field
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -69,7 +71,8 @@ public class MediaService {
                         StorageService storageService,
                         GroupAccessService groupAccessService,
                         ObjectMapper objectMapper,
-                        AiEnqueueService aiEnqueueService) {
+                        AiEnqueueService aiEnqueueService,
+                        FaceRecognitionService faceRecognitionService) { // New parameter
         this.mediaItemRepository = mediaItemRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.userRepository = userRepository;
@@ -78,6 +81,7 @@ public class MediaService {
         this.groupAccessService = groupAccessService;
         this.objectMapper = objectMapper;
         this.aiEnqueueService = aiEnqueueService;
+        this.faceRecognitionService = faceRecognitionService; // Assign new field
     }
 
     public MediaBatchResponse uploadBatch(UUID groupId,
@@ -273,6 +277,7 @@ public class MediaService {
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
             aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
+            faceRecognitionService.identifyAndLinkBaby(groupId, mediaId); // New call
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));

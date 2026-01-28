@@ -48,4 +48,7 @@ public class MediaItemEntity {
 
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
+
+    @Column(name = "baby_id")
+    private UUID babyId;
 }
