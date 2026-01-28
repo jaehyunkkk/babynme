@@ -7,6 +7,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 public interface StorageService {
     String upload(String key, MultipartFile file) throws IOException;
+    String upload(MultipartFile file) throws IOException;
     String presignGetUrl(String key, Duration ttl);
     void delete(String key);
 }

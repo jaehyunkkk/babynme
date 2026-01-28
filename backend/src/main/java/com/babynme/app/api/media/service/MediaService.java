@@ -11,6 +11,7 @@ import com.babynme.app.api.media.dto.MediaCaptionRequest;
 import com.babynme.app.api.media.dto.MediaCaptionResponse;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
+import com.babynme.app.api.ai.service.AiEnqueueService;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
@@ -59,6 +60,7 @@ public class MediaService {
     private final StorageService storageService;
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
+    private final AiEnqueueService aiEnqueueService;
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -66,7 +68,8 @@ public class MediaService {
                         IdempotencyRequestRepository idempotencyRepository,
                         StorageService storageService,
                         GroupAccessService groupAccessService,
-                        ObjectMapper objectMapper) {
+                        ObjectMapper objectMapper,
+                        AiEnqueueService aiEnqueueService) {
         this.mediaItemRepository = mediaItemRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.userRepository = userRepository;
@@ -74,6 +77,7 @@ public class MediaService {
         this.storageService = storageService;
         this.groupAccessService = groupAccessService;
         this.objectMapper = objectMapper;
+        this.aiEnqueueService = aiEnqueueService;
     }
 
     public MediaBatchResponse uploadBatch(UUID groupId,
@@ -198,6 +202,7 @@ public class MediaService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
         item.setCaption(req.caption());
         item.setUpdatedAt(OffsetDateTime.now());
+        aiEnqueueService.enqueueCaptionAnalysis(groupId, mediaId, req.caption());
         return new MediaCaptionResponse(mediaId, item.getCaption());
     }
 
@@ -267,6 +272,7 @@ public class MediaService {
             mediaItem.setStorageUrl(representativeKey);
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
+            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));

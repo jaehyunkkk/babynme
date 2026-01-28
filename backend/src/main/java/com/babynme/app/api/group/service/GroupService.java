@@ -107,6 +107,7 @@ public class GroupService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public InviteCodeResponse getInviteCodes(UUID groupId, UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
                 ()->new IllegalArgumentException("User not found")
