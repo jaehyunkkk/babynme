@@ -130,15 +130,27 @@ public class GmsOpenAiKeywordClient implements AiKeywordClient {
                     String.class
             );
 
-            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                log.warn("Keyword extraction API failed. status={}, body={}",
+                        response.getStatusCode().value(),
+                        truncateBody(response.getBody()));
+                return List.of();
+            }
+            if (response.getBody() == null) {
                 return List.of();
             }
             String content = extractMessageContent(response.getBody());
             if (content == null || content.isBlank()) {
+                log.warn("Keyword extraction API returned empty content. body={}", truncateBody(response.getBody()));
                 return List.of();
             }
             String cleaned = stripCodeFence(content);
-            return objectMapper.readValue(cleaned, new TypeReference<List<KeywordCandidate>>() {});
+            List<KeywordCandidate> candidates =
+                    objectMapper.readValue(cleaned, new TypeReference<List<KeywordCandidate>>() {});
+            log.info("Keyword extraction success. count={}, keywords={}",
+                    candidates.size(),
+                    summarizeCandidates(candidates));
+            return candidates;
         } catch (Exception e) {
             log.warn("GMS OpenAI keyword extraction failed.", e);
             return List.of();
@@ -179,5 +191,37 @@ public class GmsOpenAiKeywordClient implements AiKeywordClient {
             }
         }
         return trimmed.trim();
+    }
+
+    private String truncateBody(String body) {
+        if (body == null) {
+            return null;
+        }
+        int limit = 800;
+        if (body.length() <= limit) {
+            return body;
+        }
+        return body.substring(0, limit) + "...(truncated)";
+    }
+
+    private String summarizeCandidates(List<KeywordCandidate> candidates) {
+        if (candidates == null || candidates.isEmpty()) {
+            return "[]";
+        }
+        int limit = 10;
+        StringBuilder sb = new StringBuilder("[");
+        int count = Math.min(limit, candidates.size());
+        for (int i = 0; i < count; i++) {
+            KeywordCandidate c = candidates.get(i);
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(c.value()).append(":").append(c.confidence());
+        }
+        if (candidates.size() > limit) {
+            sb.append(", ...");
+        }
+        sb.append("]");
+        return sb.toString();
     }
 }

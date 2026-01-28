@@ -21,6 +21,8 @@ import org.springframework.data.domain.Sort; // [New]
 import org.springframework.data.jpa.domain.Specification; // [New]
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -271,7 +273,7 @@ public class MediaService {
             mediaItem.setStorageUrl(representativeKey);
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
-            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
+            enqueueVisionAndCaptionAfterCommit(groupId, mediaId, item.caption());
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
@@ -470,4 +472,17 @@ public class MediaService {
     private record UploadOutcome(String status, String key, String thumbKey) {}
 
     private record Cursor(OffsetDateTime takenAt, UUID mediaId) {}
+
+    private void enqueueVisionAndCaptionAfterCommit(UUID groupId, UUID mediaId, String caption) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, caption);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, caption);
+            }
+        });
+    }
 }
