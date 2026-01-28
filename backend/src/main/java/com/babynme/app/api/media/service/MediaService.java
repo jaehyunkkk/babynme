@@ -53,6 +53,7 @@ public class MediaService {
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
     private final AiEnqueueService aiEnqueueService;
+    private final FaceRecognitionService faceRecognitionService; // New field
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -61,7 +62,8 @@ public class MediaService {
                         StorageService storageService,
                         GroupAccessService groupAccessService,
                         ObjectMapper objectMapper,
-                        AiEnqueueService aiEnqueueService) {
+                        AiEnqueueService aiEnqueueService,
+                        FaceRecognitionService faceRecognitionService) { // New parameter
         this.mediaItemRepository = mediaItemRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.userRepository = userRepository;
@@ -70,6 +72,7 @@ public class MediaService {
         this.groupAccessService = groupAccessService;
         this.objectMapper = objectMapper;
         this.aiEnqueueService = aiEnqueueService;
+        this.faceRecognitionService = faceRecognitionService; // Assign new field
     }
 
     public MediaBatchResponse uploadBatch(UUID groupId,
@@ -79,6 +82,7 @@ public class MediaService {
                                           UUID idempotencyKey) {
         groupAccessService.ensureWriteMember(groupId, userId);
 
+        //중복 작업 방지 위한 캐싱, 요청 헤더에 idempotencyKey 필요, 일단 사용 안 할 듯
         Optional<MediaBatchResponse> cached = loadIdempotency(userId, groupId, idempotencyKey);
         if (cached.isPresent()) {
             return cached.get();
@@ -121,36 +125,29 @@ public class MediaService {
         OffsetDateTime endAt = null;
 
         if (startDate != null) {
-            startAt = startDate.atStartOfDay().atOffset(ZoneOffset.UTC);
+            startAt = OffsetDateTime.of(startDate.atStartOfDay(), ZoneOffset.UTC);
         }
         if (endDate != null) {
             LocalDateTime endOfDay = endDate.plusDays(1).atStartOfDay().minusNanos(1);
-            endAt = endOfDay.atOffset(ZoneOffset.UTC);
+            endAt = OffsetDateTime.of(endOfDay, ZoneOffset.UTC);
         }
 
-        // 필터가 적용되면 커서 초기화 (새로운 검색 시작)
-        if (startDate != null || endDate != null) {
+        if (startAt != null || endAt != null) {
             cursorTakenAt = null;
             cursorMediaId = null;
         }
 
-        // 3. Specification 생성 (동적 쿼리 조립)
-        Specification<MediaItemEntity> spec = Specification.where(MediaItemSpec.defaultCondition(groupId))
-                .and(MediaItemSpec.filterDateRange(startAt, endAt))
-                .and(MediaItemSpec.withCursor(cursorTakenAt, cursorMediaId));
-
-        // 4. Pageable 생성 (정렬 조건 포함)
-        Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(
-                Sort.Order.desc("takenAt"),
-                Sort.Order.desc("mediaId")
-        ));
-
-        // 5. 조회 실행
-        Page<MediaItemEntity> pageResult = mediaItemRepository.findAll(spec, pageable);
-        List<MediaItemEntity> content = pageResult.getContent();
+        List<MediaItemEntity> page = mediaItemRepository.findPage(
+                groupId,
+                cursorTakenAt,
+                cursorMediaId,
+                startAt,
+                endAt,
+                PageRequest.of(0, PAGE_SIZE)
+        );
 
         List<MediaAlbumItemResponse> items = new ArrayList<>();
-        for (MediaItemEntity item : content) {
+        for (MediaItemEntity item : page) {
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
                     item.getMediaType(),
@@ -162,8 +159,8 @@ public class MediaService {
         }
 
         String nextCursor = null;
-        if ((startDate == null && endDate == null) && content.size() == PAGE_SIZE) {
-            MediaItemEntity last = content.get(content.size() - 1);
+        if ((startAt == null && endAt == null) && page.size() == PAGE_SIZE) {
+            MediaItemEntity last = page.get(page.size() - 1);
             nextCursor = formatCursor(last.getTakenAt(), last.getMediaId());
         }
 
@@ -345,9 +342,9 @@ public class MediaService {
     }
 
     private String resolveMediaType(String value,
-                                    MultipartFile frontFile,
-                                    MultipartFile rearFile,
-                                    boolean rearRequested) {
+                                       MultipartFile frontFile,
+                                       MultipartFile rearFile,
+                                       boolean rearRequested) {
         if (value != null && !value.isBlank()) {
             return value.toUpperCase();
         }
