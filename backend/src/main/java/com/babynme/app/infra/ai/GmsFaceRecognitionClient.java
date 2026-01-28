@@ -68,10 +68,10 @@ public class GmsFaceRecognitionClient implements FaceRecognitionClient {
         HttpEntity<MultiValueMap<String, Object>> requestEntity = new HttpEntity<>(body, headers);
 
         try {
-            ResponseEntity<VerificationResult[]> response = restTemplate.postForEntity(
+            ResponseEntity<String> response = restTemplate.postForEntity(
                     baseUrl + "/verify",
                     requestEntity,
-                    VerificationResult[].class
+                    String.class
             );
 
             if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
@@ -79,7 +79,17 @@ public class GmsFaceRecognitionClient implements FaceRecognitionClient {
                 return List.of();
             }
 
-            return Arrays.asList(response.getBody());
+            String responseBody = response.getBody();
+            log.info("Face verification response body: {}", responseBody);
+
+            FaceVerificationResponse verificationResponse = objectMapper.readValue(responseBody, FaceVerificationResponse.class);
+
+            if (verificationResponse == null || verificationResponse.getResults() == null) {
+                log.warn("Face verification parsing resulted in null or empty results.");
+                return List.of();
+            }
+
+            return verificationResponse.getResults();
         } catch (Exception e) {
             log.error("Error during face verification: {}", e.getMessage(), e);
             return List.of();

@@ -12,23 +12,26 @@ import com.babynme.app.api.media.dto.MediaCaptionResponse;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.ai.service.AiEnqueueService;
+import com.babynme.app.api.media.service.FaceRecognitionService; // New import
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaFileRepository;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
-import com.babynme.app.domain.media.repository.MediaItemSpec; // [New] Specification Import
+import com.babynme.app.domain.media.repository.MediaItemSpec;
 import com.babynme.app.domain.user.repository.UserRepository;
 import com.babynme.app.infra.storage.StorageService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.data.domain.Page; // [New]
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable; // [New]
-import org.springframework.data.domain.Sort; // [New]
-import org.springframework.data.jpa.domain.Specification; // [New]
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -56,6 +59,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Service
 @Transactional
 public class MediaService {
+    private static final Logger log = LoggerFactory.getLogger(FaceRecognitionService.class);
+
     private static final Duration MEDIA_URL_TTL = Duration.ofMinutes(15);
     private static final int PAGE_SIZE = 20;
     private static final DateTimeFormatter CURSOR_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -68,6 +73,7 @@ public class MediaService {
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
     private final AiEnqueueService aiEnqueueService;
+    private final FaceRecognitionService faceRecognitionService; // New field
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -136,29 +142,36 @@ public class MediaService {
         OffsetDateTime startAt = null;
         OffsetDateTime endAt = null;
         if (startDate != null) {
-            startAt = OffsetDateTime.of(startDate.atStartOfDay(), ZoneOffset.UTC);
+            startAt = startDate.atStartOfDay().atOffset(ZoneOffset.UTC);
         }
         if (endDate != null) {
             LocalDateTime endOfDay = endDate.plusDays(1).atStartOfDay().minusNanos(1);
-            endAt = OffsetDateTime.of(endOfDay, ZoneOffset.UTC);
+            endAt = endOfDay.atOffset(ZoneOffset.UTC);
         }
 
-        if (startAt != null || endAt != null) {
+        // 필터가 적용되면 커서 초기화 (새로운 검색 시작)
+        if (startDate != null || endDate != null) {
             cursorTakenAt = null;
             cursorMediaId = null;
         }
 
-        List<MediaItemEntity> page = mediaItemRepository.findPage(
-                groupId,
-                cursorTakenAt,
-                cursorMediaId,
-                startAt,
-                endAt,
-                PageRequest.of(0, PAGE_SIZE)
-        );
+        // 3. Specification 생성 (동적 쿼리 조립)
+        Specification<MediaItemEntity> spec = Specification.where(MediaItemSpec.defaultCondition(groupId))
+                .and(MediaItemSpec.filterDateRange(startAt, endAt))
+                .and(MediaItemSpec.withCursor(cursorTakenAt, cursorMediaId));
+
+        // 4. Pageable 생성 (정렬 조건 포함)
+        Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(
+                Sort.Order.desc("takenAt"),
+                Sort.Order.desc("mediaId")
+        ));
+
+        // 5. 조회 실행
+        Page<MediaItemEntity> pageResult = mediaItemRepository.findAll(spec, pageable);
+        List<MediaItemEntity> content = pageResult.getContent();
 
         List<MediaAlbumItemResponse> items = new ArrayList<>();
-        for (MediaItemEntity item : page) {
+        for (MediaItemEntity item : content) {
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
                     item.getMediaType(),
@@ -170,8 +183,8 @@ public class MediaService {
         }
 
         String nextCursor = null;
-        if ((startAt == null && endAt == null) && page.size() == PAGE_SIZE) {
-            MediaItemEntity last = page.get(page.size() - 1);
+        if ((startDate == null && endDate == null) && content.size() == PAGE_SIZE) {
+            MediaItemEntity last = content.get(content.size() - 1);
             nextCursor = formatCursor(last.getTakenAt(), last.getMediaId());
         }
 
@@ -282,6 +295,9 @@ public class MediaService {
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
             aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
+            log.info("ai enqueue finished");
+            faceRecognitionService.identifyAndLinkBaby(groupId, mediaId); // New call
+            log.info("face recognition finished");
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
