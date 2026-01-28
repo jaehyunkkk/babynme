@@ -10,4 +10,5 @@ import java.util.UUID;
 @Repository
 public interface BabyMediaRepository extends JpaRepository<BabyMediaEntity, UUID> {
     List<BabyMediaEntity> findByBabyId(UUID babyId);
+    boolean existsByBabyIdAndMediaId(UUID babyId, UUID mediaId);
 }
