@@ -229,7 +229,7 @@ public class BabyService {
     }
 
     private BabyPhotoItemResponse mapToResponse(MediaItemEntity item, List<MediaFileEntity> files) {
-        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUploadedBy())
+        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUserId())
                 .map(user -> new MediaUserSummary(
                         user.getUserId(),
                         user.getNickname(),

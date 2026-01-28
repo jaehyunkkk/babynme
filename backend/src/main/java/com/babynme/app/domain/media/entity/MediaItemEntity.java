@@ -23,7 +23,7 @@ public class MediaItemEntity {
     private UUID groupId;
 
     @Column(name = "user_id", nullable = false)
-    private UUID uploadedBy;
+    private UUID userId;
 
     @Column(name = "media_type")
     private String mediaType;

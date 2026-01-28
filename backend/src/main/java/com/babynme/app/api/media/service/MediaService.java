@@ -1,29 +1,24 @@
 package com.babynme.app.api.media.service;
 
-import com.babynme.app.api.media.dto.MediaAlbumItemResponse;
-import com.babynme.app.api.media.dto.MediaAlbumResponse;
-import com.babynme.app.api.media.dto.MediaBatchFileResponse;
-import com.babynme.app.api.media.dto.MediaBatchFilesResponse;
-import com.babynme.app.api.media.dto.MediaBatchItemRequest;
-import com.babynme.app.api.media.dto.MediaBatchItemResponse;
-import com.babynme.app.api.media.dto.MediaBatchResponse;
-import com.babynme.app.api.media.dto.MediaCaptionRequest;
-import com.babynme.app.api.media.dto.MediaCaptionResponse;
-import com.babynme.app.api.media.dto.MediaDetailResponse;
-import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.ai.service.AiEnqueueService;
+import com.babynme.app.api.media.dto.*;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaFileRepository;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
+import com.babynme.app.domain.media.repository.MediaItemSpec; // [New] Specification Import
 import com.babynme.app.domain.user.repository.UserRepository;
 import com.babynme.app.infra.storage.StorageService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.data.domain.Page; // [New]
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable; // [New]
+import org.springframework.data.domain.Sort; // [New]
+import org.springframework.data.jpa.domain.Specification; // [New]
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -36,12 +31,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -87,7 +77,6 @@ public class MediaService {
                                           UUID idempotencyKey) {
         groupAccessService.ensureWriteMember(groupId, userId);
 
-        //중복 작업 방지 위한 캐싱, 요청 헤더에 idempotencyKey 필요, 일단 사용 안 할 듯
         Optional<MediaBatchResponse> cached = loadIdempotency(userId, groupId, idempotencyKey);
         if (cached.isPresent()) {
             return cached.get();
@@ -116,6 +105,7 @@ public class MediaService {
                                         LocalDate endDate) {
         groupAccessService.ensureMember(groupId, userId);
 
+        // 1. 커서 파싱 (값이 없으면 null)
         OffsetDateTime cursorTakenAt = null;
         UUID cursorMediaId = null;
         if (cursor != null && !cursor.isBlank()) {
@@ -124,32 +114,41 @@ public class MediaService {
             cursorMediaId = parsed.mediaId;
         }
 
+        // 2. 날짜 필터 설정 (값이 없으면 null로 유지 -> Specification에서 처리)
         OffsetDateTime startAt = null;
         OffsetDateTime endAt = null;
+
         if (startDate != null) {
-            startAt = OffsetDateTime.of(startDate.atStartOfDay(), ZoneOffset.UTC);
+            startAt = startDate.atStartOfDay().atOffset(ZoneOffset.UTC);
         }
         if (endDate != null) {
             LocalDateTime endOfDay = endDate.plusDays(1).atStartOfDay().minusNanos(1);
-            endAt = OffsetDateTime.of(endOfDay, ZoneOffset.UTC);
+            endAt = endOfDay.atOffset(ZoneOffset.UTC);
         }
 
-        if (startAt != null || endAt != null) {
+        // 필터가 적용되면 커서 초기화 (새로운 검색 시작)
+        if (startDate != null || endDate != null) {
             cursorTakenAt = null;
             cursorMediaId = null;
         }
 
-        List<MediaItemEntity> page = mediaItemRepository.findPage(
-                groupId,
-                cursorTakenAt,
-                cursorMediaId,
-                startAt,
-                endAt,
-                PageRequest.of(0, PAGE_SIZE)
-        );
+        // 3. Specification 생성 (동적 쿼리 조립)
+        Specification<MediaItemEntity> spec = Specification.where(MediaItemSpec.defaultCondition(groupId))
+                .and(MediaItemSpec.filterDateRange(startAt, endAt))
+                .and(MediaItemSpec.withCursor(cursorTakenAt, cursorMediaId));
+
+        // 4. Pageable 생성 (정렬 조건 포함)
+        Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(
+                Sort.Order.desc("takenAt"),
+                Sort.Order.desc("mediaId")
+        ));
+
+        // 5. 조회 실행
+        Page<MediaItemEntity> pageResult = mediaItemRepository.findAll(spec, pageable);
+        List<MediaItemEntity> content = pageResult.getContent();
 
         List<MediaAlbumItemResponse> items = new ArrayList<>();
-        for (MediaItemEntity item : page) {
+        for (MediaItemEntity item : content) {
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
                     item.getMediaType(),
@@ -161,8 +160,8 @@ public class MediaService {
         }
 
         String nextCursor = null;
-        if ((startAt == null && endAt == null) && page.size() == PAGE_SIZE) {
-            MediaItemEntity last = page.get(page.size() - 1);
+        if ((startDate == null && endDate == null) && content.size() == PAGE_SIZE) {
+            MediaItemEntity last = content.get(content.size() - 1);
             nextCursor = formatCursor(last.getTakenAt(), last.getMediaId());
         }
 
@@ -176,7 +175,7 @@ public class MediaService {
         MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
 
-        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUploadedBy())
+        MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUserId())
                 .map(user -> new MediaUserSummary(
                         user.getUserId(),
                         user.getNickname(),
@@ -261,7 +260,7 @@ public class MediaService {
             MediaItemEntity mediaItem = new MediaItemEntity();
             mediaItem.setMediaId(mediaId);
             mediaItem.setGroupId(groupId);
-            mediaItem.setUploadedBy(userId);
+            mediaItem.setUserId(userId);
             mediaItem.setMediaType(mediaType);
             mediaItem.setCaption(item.caption());
             mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);
@@ -344,9 +343,9 @@ public class MediaService {
     }
 
     private String resolveMediaType(String value,
-                                       MultipartFile frontFile,
-                                       MultipartFile rearFile,
-                                       boolean rearRequested) {
+                                    MultipartFile frontFile,
+                                    MultipartFile rearFile,
+                                    boolean rearRequested) {
         if (value != null && !value.isBlank()) {
             return value.toUpperCase();
         }
