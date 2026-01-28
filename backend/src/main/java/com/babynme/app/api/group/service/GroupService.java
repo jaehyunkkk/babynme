@@ -52,6 +52,7 @@ public class GroupService {
         return GroupResponse.of(savedGroupMember);
     }
 
+    @Transactional(readOnly = true)
     public GroupResponse getMyGroup(UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
                 ()->new IllegalArgumentException("User not found")
