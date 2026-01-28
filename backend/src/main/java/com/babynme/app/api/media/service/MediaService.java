@@ -270,7 +270,7 @@ public class MediaService {
             MediaItemEntity mediaItem = new MediaItemEntity();
             mediaItem.setMediaId(mediaId);
             mediaItem.setGroupId(groupId);
-            mediaItem.setUploadedBy(userId);
+            mediaItem.setUserId(userId);
             mediaItem.setMediaType(mediaType);
             mediaItem.setCaption(item.caption());
             mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);
