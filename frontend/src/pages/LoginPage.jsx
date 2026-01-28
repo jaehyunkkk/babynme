@@ -12,11 +12,12 @@ const LoginPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     try {
       await login(email, password);
       navigate('/');
     } catch (err) {
-      setError('로그인 실패: 이메일 또는 비밀번호를 확인하세요.');
+      setError('로그인에 실패했습니다. 이메일/비밀번호를 확인해주세요.');
     }
   };
 
@@ -32,7 +33,7 @@ const LoginPage = () => {
                 <Form.Label>이메일</Form.Label>
                 <Form.Control type="email" required onChange={(e) => setEmail(e.target.value)} />
               </Form.Group>
-              <Form.Group id="password" id="password" className="mb-3">
+              <Form.Group id="password" className="mb-3">
                 <Form.Label>비밀번호</Form.Label>
                 <Form.Control type="password" required onChange={(e) => setPassword(e.target.value)} />
               </Form.Group>

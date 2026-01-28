@@ -80,13 +80,16 @@ public class ClusteringBatchService {
 
     @Transactional
     public void runDailyTagClustering() {
-        groupRepository.findAll().forEach(group -> {
+        List<com.babynme.app.domain.group.entity.GroupEntity> groups = groupRepository.findAll();
+        log.info("Clustering batch start. groupCount={}", groups.size());
+        groups.forEach(group -> {
             try {
                 clusterGroup(group.getGroupId());
             } catch (Exception e) {
                 log.warn("Clustering failed for groupId={}", group.getGroupId(), e);
             }
         });
+        log.info("Clustering batch end.");
     }
 
     private void clusterGroup(UUID groupId) {
@@ -94,6 +97,7 @@ public class ClusteringBatchService {
                 .findTopByModalityOrderByCreatedAtDesc("TEXT")
                 .orElse(null);
         if (model == null) {
+            log.info("Clustering skipped: no embedding model. groupId={}", groupId);
             return;
         }
 
@@ -114,13 +118,17 @@ public class ClusteringBatchService {
         if (items.isEmpty()) {
             clusters = fallbackSingletonClusters(groupId);
             paramsJson = "{\"mode\":\"fallback-singleton\"}";
+            log.info("Clustering fallback singleton. groupId={}, keywordCount={}", groupId, clusters.size());
         } else {
             clusters = clusterByHdbscan(items);
             paramsJson = "{\"algorithm\":\"HDBSCAN\",\"metric\":\"cosine\",\"minClusterSize\":"
                     + MIN_CLUSTER_SIZE + ",\"minSamples\":" + MIN_SAMPLES + "}";
+            log.info("Clustering HDBSCAN. groupId={}, itemCount={}, clusterCount={}",
+                    groupId, items.size(), clusters.size());
         }
 
         if (clusters.isEmpty()) {
+            log.info("Clustering produced no clusters. groupId={}", groupId);
             return;
         }
 
@@ -176,6 +184,8 @@ public class ClusteringBatchService {
 
         clusterRepository.saveAll(clusterEntities);
         clusterMemberRepository.saveAll(memberEntities);
+        log.info("Clustering saved. groupId={}, runId={}, clusters={}, members={}",
+                groupId, runId, clusterEntities.size(), memberEntities.size());
 
         GroupActiveRunEntity active = groupActiveRunRepository.findByGroupId(groupId)
                 .orElseGet(() -> {

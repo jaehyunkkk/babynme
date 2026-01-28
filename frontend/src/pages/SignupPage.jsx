@@ -7,7 +7,7 @@ const SignupPage = () => {
   const [formData, setFormData] = useState({
     email: '',
     password: '',
-    nickname: ''
+    nickname: '',
   });
   const [profileImage, setProfileImage] = useState(null);
   const [error, setError] = useState('');
@@ -24,6 +24,7 @@ const SignupPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError('');
     const data = new FormData();
     data.append('data', new Blob([JSON.stringify(formData)], { type: 'application/json' }));
     if (profileImage) {
@@ -34,7 +35,7 @@ const SignupPage = () => {
       await signup(data);
       navigate('/');
     } catch (err) {
-      setError('회원가입 실패: 입력 데이터를 확인하세요.');
+      setError('회원가입에 실패했습니다. 입력 정보를 확인해주세요.');
     }
   };
 
