@@ -277,6 +277,7 @@ public class MediaService {
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
             aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
+            faceRecognitionService.identifyAndLinkBaby(groupId, mediaId); // New call
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
