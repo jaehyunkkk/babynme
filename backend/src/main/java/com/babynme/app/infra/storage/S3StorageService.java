@@ -62,6 +62,25 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
+    public byte[] download(String key) throws IOException {
+        if (key == null || key.isBlank()) {
+            return new byte[0];
+        }
+
+        GetObjectRequest getObjectRequest = GetObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                .build();
+        try {
+            return s3.getObjectAsBytes(getObjectRequest).asByteArray();
+        } catch (software.amazon.awssdk.services.s3.model.NoSuchKeyException e) {
+            // Handle case where object does not exist
+            return null;
+        } catch (Exception e) {
+            throw new IOException("Failed to download file from S3: " + key, e);
+        }
+    }
+    @Override
     public String presignGetUrl(String key, Duration ttl) {
         if (key == null || key.isBlank()) {
             return null;
