@@ -138,13 +138,22 @@ public class CollectionQueryService {
             cursorMediaId = parsed.mediaId;
         }
 
-        List<MediaItemEntity> page = mediaItemRepository.findPageByKeywordIds(
-                groupId,
-                keywordIds,
-                cursorTakenAt,
-                cursorMediaId,
-                PageRequest.of(0, PAGE_SIZE)
-        );
+        List<MediaItemEntity> page;
+        if (cursorTakenAt == null || cursorMediaId == null) {
+            page = mediaItemRepository.findPageByKeywordIds(
+                    groupId,
+                    keywordIds,
+                    PageRequest.of(0, PAGE_SIZE)
+            );
+        } else {
+            page = mediaItemRepository.findPageByKeywordIds(
+                    groupId,
+                    keywordIds,
+                    cursorTakenAt,
+                    cursorMediaId,
+                    PageRequest.of(0, PAGE_SIZE)
+            );
+        }
 
         List<MediaAlbumItemResponse> items = new ArrayList<>();
         for (MediaItemEntity item : page) {

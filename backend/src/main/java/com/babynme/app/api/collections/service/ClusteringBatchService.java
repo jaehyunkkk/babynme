@@ -94,7 +94,7 @@ public class ClusteringBatchService {
 
     private void clusterGroup(UUID groupId) {
         EmbeddingModelEntity model = embeddingModelRepository
-                .findTopByModalityOrderByCreatedAtDesc("TEXT")
+                .findTopByModalityOrderByCreatedAtDesc("text")
                 .orElse(null);
         if (model == null) {
             log.info("Clustering skipped: no embedding model. groupId={}", groupId);

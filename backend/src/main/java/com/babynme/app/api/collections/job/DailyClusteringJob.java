@@ -15,7 +15,7 @@ public class DailyClusteringJob {
         this.clusteringBatchService = clusteringBatchService;
     }
 
-//    @Scheduled(cron = "0 23 13 * * *", zone = "Asia/Seoul")
+//    @Scheduled(cron = "0 07 17 * * *", zone = "Asia/Seoul")
     @Scheduled(cron = "0 0 0 * * *", zone = "Asia/Seoul")
     public void run() {
         log.info("Daily clustering job started.");

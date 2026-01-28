@@ -60,6 +60,20 @@ public interface MediaItemRepository extends JpaRepository<MediaItemEntity, UUID
             @Param("cursorMediaId") UUID cursorMediaId,
             Pageable pageable
     );
+
+    @Query("""
+        select distinct m from MediaItemEntity m
+        join MediaKeywordEntity mk on mk.mediaId = m.mediaId
+        where m.groupId = :groupId
+          and m.deletedAt is null
+          and mk.keywordId in :keywordIds
+        order by m.takenAt desc, m.mediaId desc
+        """)
+    List<MediaItemEntity> findPageByKeywordIds(
+            @Param("groupId") UUID groupId,
+            @Param("keywordIds") Collection<UUID> keywordIds,
+            Pageable pageable
+    );
     @Query("""
         select m from MediaItemEntity m
         where m.groupId = :groupId
