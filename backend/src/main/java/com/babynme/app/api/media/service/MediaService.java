@@ -1,7 +1,17 @@
 package com.babynme.app.api.media.service;
 
+import com.babynme.app.api.media.dto.MediaAlbumItemResponse;
+import com.babynme.app.api.media.dto.MediaAlbumResponse;
+import com.babynme.app.api.media.dto.MediaBatchFileResponse;
+import com.babynme.app.api.media.dto.MediaBatchFilesResponse;
+import com.babynme.app.api.media.dto.MediaBatchItemRequest;
+import com.babynme.app.api.media.dto.MediaBatchItemResponse;
+import com.babynme.app.api.media.dto.MediaBatchResponse;
+import com.babynme.app.api.media.dto.MediaCaptionRequest;
+import com.babynme.app.api.media.dto.MediaCaptionResponse;
+import com.babynme.app.api.media.dto.MediaDetailResponse;
+import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.ai.service.AiEnqueueService;
-import com.babynme.app.api.media.dto.*;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
@@ -33,7 +43,12 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -53,7 +68,6 @@ public class MediaService {
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
     private final AiEnqueueService aiEnqueueService;
-    private final FaceRecognitionService faceRecognitionService; // New field
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -111,7 +125,6 @@ public class MediaService {
                                         LocalDate endDate) {
         groupAccessService.ensureMember(groupId, userId);
 
-        // 1. 커서 파싱 (값이 없으면 null)
         OffsetDateTime cursorTakenAt = null;
         UUID cursorMediaId = null;
         if (cursor != null && !cursor.isBlank()) {
@@ -120,10 +133,8 @@ public class MediaService {
             cursorMediaId = parsed.mediaId;
         }
 
-        // 2. 날짜 필터 설정 (값이 없으면 null로 유지 -> Specification에서 처리)
         OffsetDateTime startAt = null;
         OffsetDateTime endAt = null;
-
         if (startDate != null) {
             startAt = OffsetDateTime.of(startDate.atStartOfDay(), ZoneOffset.UTC);
         }
@@ -259,7 +270,7 @@ public class MediaService {
             MediaItemEntity mediaItem = new MediaItemEntity();
             mediaItem.setMediaId(mediaId);
             mediaItem.setGroupId(groupId);
-            mediaItem.setUserId(userId);
+            mediaItem.setUploadedBy(userId);
             mediaItem.setMediaType(mediaType);
             mediaItem.setCaption(item.caption());
             mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);
@@ -270,7 +281,7 @@ public class MediaService {
             mediaItem.setStorageUrl(representativeKey);
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
-            enqueueVisionAndCaptionAfterCommit(groupId, mediaId, item.caption());
+            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
