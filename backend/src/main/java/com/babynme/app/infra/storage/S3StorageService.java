@@ -41,6 +41,18 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
+    public String upload(String key, byte[] content) throws IOException {
+        PutObjectRequest req = PutObjectRequest.builder()
+                .bucket(bucket)
+                .key(key)
+                // ContentType guessing could be added, defaulting to binary or specific if known
+                .build();
+
+        s3.putObject(req, RequestBody.fromBytes(content));
+        return key;
+    }
+
+    @Override
     public String upload(MultipartFile file) throws IOException {
         String originalFilename = file.getOriginalFilename();
         String fileExtension = "";
