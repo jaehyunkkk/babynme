@@ -123,13 +123,22 @@ public class BabyService {
             cursorMediaId = parsed.mediaId;
         }
 
-        List<MediaItemEntity> page = mediaItemRepository.findPageByBabyId(
-                groupId,
-                babyId,
-                cursorTakenAt,
-                cursorMediaId,
-                PageRequest.of(0, 20)
-        );
+        List<MediaItemEntity> page;
+        if (cursorTakenAt != null && cursorMediaId != null) {
+            page = mediaItemRepository.findPageByBabyId(
+                    groupId,
+                    babyId,
+                    cursorTakenAt,
+                    cursorMediaId,
+                    PageRequest.of(0, 20)
+            );
+        } else {
+            page = mediaItemRepository.findFirstPageByBabyId(
+                    groupId,
+                    babyId,
+                    PageRequest.of(0, 20)
+            );
+        }
 
         if (page.isEmpty()) {
             return new BabyPhotoListResponse(List.of(), null);

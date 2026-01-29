@@ -1,31 +1,31 @@
 package com.babynme.app.api.media.service;
 
+import com.babynme.app.api.ai.event.AiAnalysisNeededEvent;
 import com.babynme.app.api.ai.service.AiEnqueueService;
-import com.babynme.app.api.media.dto.*;
+import com.babynme.app.api.media.dto.MediaAlbumItemResponse;
+import com.babynme.app.api.media.dto.MediaAlbumResponse;
+import com.babynme.app.api.media.dto.MediaBatchFileResponse;
+import com.babynme.app.api.media.dto.MediaBatchFilesResponse;
+import com.babynme.app.api.media.dto.MediaBatchItemRequest;
+import com.babynme.app.api.media.dto.MediaBatchItemResponse;
+import com.babynme.app.api.media.dto.MediaBatchResponse;
+import com.babynme.app.api.media.dto.MediaCaptionRequest;
+import com.babynme.app.api.media.dto.MediaCaptionResponse;
+import com.babynme.app.api.media.dto.MediaDetailResponse;
+import com.babynme.app.api.media.dto.MediaUserSummary;
+import com.babynme.app.api.media.event.FaceRecognitionNeededEvent;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaFileRepository;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
-import com.babynme.app.domain.media.repository.MediaItemSpec; // [New] Specification Import
+import com.babynme.app.domain.media.repository.MediaItemSpec;
 import com.babynme.app.domain.user.repository.UserRepository;
 import com.babynme.app.infra.storage.StorageService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.data.domain.Page; // [New]
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable; // [New]
-import org.springframework.data.domain.Sort; // [New]
-import org.springframework.data.jpa.domain.Specification; // [New]
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
-
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -33,7 +33,24 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -41,6 +58,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Service
 @Transactional
 public class MediaService {
+    private static final Logger log = LoggerFactory.getLogger(MediaService.class);
+
     private static final Duration MEDIA_URL_TTL = Duration.ofMinutes(15);
     private static final int PAGE_SIZE = 20;
     private static final DateTimeFormatter CURSOR_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
@@ -53,6 +72,7 @@ public class MediaService {
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
     private final AiEnqueueService aiEnqueueService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -61,7 +81,8 @@ public class MediaService {
                         StorageService storageService,
                         GroupAccessService groupAccessService,
                         ObjectMapper objectMapper,
-                        AiEnqueueService aiEnqueueService) {
+                        AiEnqueueService aiEnqueueService,
+                        ApplicationEventPublisher eventPublisher) {
         this.mediaItemRepository = mediaItemRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.userRepository = userRepository;
@@ -70,6 +91,7 @@ public class MediaService {
         this.groupAccessService = groupAccessService;
         this.objectMapper = objectMapper;
         this.aiEnqueueService = aiEnqueueService;
+        this.eventPublisher = eventPublisher;
     }
 
     public MediaBatchResponse uploadBatch(UUID groupId,
@@ -107,7 +129,6 @@ public class MediaService {
                                         LocalDate endDate) {
         groupAccessService.ensureMember(groupId, userId);
 
-        // 1. 커서 파싱 (값이 없으면 null)
         OffsetDateTime cursorTakenAt = null;
         UUID cursorMediaId = null;
         if (cursor != null && !cursor.isBlank()) {
@@ -116,10 +137,8 @@ public class MediaService {
             cursorMediaId = parsed.mediaId;
         }
 
-        // 2. 날짜 필터 설정 (값이 없으면 null로 유지 -> Specification에서 처리)
         OffsetDateTime startAt = null;
         OffsetDateTime endAt = null;
-
         if (startDate != null) {
             startAt = startDate.atStartOfDay().atOffset(ZoneOffset.UTC);
         }
@@ -128,24 +147,20 @@ public class MediaService {
             endAt = endOfDay.atOffset(ZoneOffset.UTC);
         }
 
-        // 필터가 적용되면 커서 초기화 (새로운 검색 시작)
         if (startDate != null || endDate != null) {
             cursorTakenAt = null;
             cursorMediaId = null;
         }
 
-        // 3. Specification 생성 (동적 쿼리 조립)
         Specification<MediaItemEntity> spec = Specification.where(MediaItemSpec.defaultCondition(groupId))
                 .and(MediaItemSpec.filterDateRange(startAt, endAt))
                 .and(MediaItemSpec.withCursor(cursorTakenAt, cursorMediaId));
 
-        // 4. Pageable 생성 (정렬 조건 포함)
         Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(
                 Sort.Order.desc("takenAt"),
                 Sort.Order.desc("mediaId")
         ));
 
-        // 5. 조회 실행
         Page<MediaItemEntity> pageResult = mediaItemRepository.findAll(spec, pageable);
         List<MediaItemEntity> content = pageResult.getContent();
 
@@ -273,7 +288,10 @@ public class MediaService {
             mediaItem.setStorageUrl(representativeKey);
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
-            enqueueVisionAndCaptionAfterCommit(groupId, mediaId, item.caption());
+            
+            eventPublisher.publishEvent(new AiAnalysisNeededEvent(groupId, mediaId, item.caption()));
+            eventPublisher.publishEvent(new FaceRecognitionNeededEvent(mediaId, groupId));
+            log.info("Published AiAnalysisNeededEvent and FaceRecognitionNeededEvent for mediaId: {}", mediaId);
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
@@ -345,9 +363,9 @@ public class MediaService {
     }
 
     private String resolveMediaType(String value,
-                                    MultipartFile frontFile,
-                                    MultipartFile rearFile,
-                                    boolean rearRequested) {
+                                       MultipartFile frontFile,
+                                       MultipartFile rearFile,
+                                       boolean rearRequested) {
         if (value != null && !value.isBlank()) {
             return value.toUpperCase();
         }
@@ -472,17 +490,4 @@ public class MediaService {
     private record UploadOutcome(String status, String key, String thumbKey) {}
 
     private record Cursor(OffsetDateTime takenAt, UUID mediaId) {}
-
-    private void enqueueVisionAndCaptionAfterCommit(UUID groupId, UUID mediaId, String caption) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, caption);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, caption);
-            }
-        });
-    }
 }

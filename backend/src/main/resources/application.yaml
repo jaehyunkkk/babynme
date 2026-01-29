@@ -25,3 +25,10 @@ spring:
     secretAccessKey: ${AWS_SECRET_ACCESS_KEY}
   s3:
     bucket: ${S3_BUCKET}
+
+baby:
+  face:
+    recognition:
+      enabled: true
+      base-url: ${FACE_RECOG_URL}
+

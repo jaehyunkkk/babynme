@@ -1,9 +1,12 @@
 package com.babynme.app.api.ai.service;
 
+import com.babynme.app.api.ai.event.AiAnalysisNeededEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.UUID;
 
@@ -21,17 +24,20 @@ public class AiEnqueueService {
     }
 
     @Async
-    public void enqueueVisionAndCaptionAnalysis(UUID groupId, UUID mediaId, String caption) {
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleAiAnalysisEvent(AiAnalysisNeededEvent event) {
+        log.info("Starting AI analysis for mediaId: {}", event.mediaId());
         try {
-            visionKeywordService.analyze(groupId, mediaId);
+            visionKeywordService.analyze(event.groupId(), event.mediaId());
         } catch (Exception e) {
-            log.warn("Vision keyword analysis failed for mediaId={}", mediaId, e);
+            log.warn("Vision keyword analysis failed for mediaId={}", event.mediaId(), e);
         }
         try {
-            captionKeywordService.analyze(groupId, mediaId, caption);
+            captionKeywordService.analyze(event.groupId(), event.mediaId(), event.caption());
         } catch (Exception e) {
-            log.warn("Caption keyword analysis failed for mediaId={}", mediaId, e);
+            log.warn("Caption keyword analysis failed for mediaId={}", event.mediaId(), e);
         }
+        log.info("AI analysis finished for mediaId: {}", event.mediaId());
     }
 
     @Async

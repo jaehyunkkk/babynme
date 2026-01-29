@@ -79,9 +79,21 @@ public interface MediaItemRepository extends JpaRepository<MediaItemEntity, UUID
         where m.groupId = :groupId
           and m.deletedAt is null
           and m.mediaId in (select bm.mediaId from BabyMediaEntity bm where bm.babyId = :babyId)
+        order by m.takenAt desc, m.mediaId desc
+        """)
+    List<MediaItemEntity> findFirstPageByBabyId(
+            @Param("groupId") UUID groupId,
+            @Param("babyId") UUID babyId,
+            Pageable pageable
+    );
+
+    @Query("""
+        select m from MediaItemEntity m
+        where m.groupId = :groupId
+          and m.deletedAt is null
+          and m.mediaId in (select bm.mediaId from BabyMediaEntity bm where bm.babyId = :babyId)
           and (
-            :cursorTakenAt is null
-            or m.takenAt < :cursorTakenAt
+            m.takenAt < :cursorTakenAt
             or (m.takenAt = :cursorTakenAt and m.mediaId < :cursorMediaId)
           )
         order by m.takenAt desc, m.mediaId desc
