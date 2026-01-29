@@ -1,6 +1,7 @@
 package com.babynme.app.api.auth.service;
 
 import com.babynme.app.api.user.dto.UserResponse;
+import com.babynme.app.api.device.service.DeviceService;
 import com.babynme.app.config.security.JwtTokenProvider;
 import com.babynme.app.domain.token.entity.RefreshTokenEntity;
 import com.babynme.app.domain.token.repository.RefreshTokenRepository;
@@ -36,6 +37,7 @@ public class AuthService {
     private final JwtTokenProvider jwt;
     private final PasswordEncoder passwordEncoder;
     private final StorageService storageService;
+    private final DeviceService deviceService;
 
     private static final Duration PROFILE_URL_TTL = Duration.ofMinutes(15);
 
@@ -44,18 +46,21 @@ public class AuthService {
                        RefreshTokenRepository rtRepo,
                        JwtTokenProvider jwt,
                        PasswordEncoder passwordEncoder,
-                       StorageService storageService) {
+                       StorageService storageService,
+                       DeviceService deviceService) {
         this.authenticationManager = authenticationManager;
         this.userRepo = userRepo;
         this.rtRepo = rtRepo;
         this.jwt = jwt;
         this.passwordEncoder = passwordEncoder;
         this.storageService = storageService;
+        this.deviceService = deviceService;
     }
 
     public LoginResult signupMultipart(com.babynme.app.api.auth.dto.SignupData data,
                                        MultipartFile profileImage,
-                                       String deviceId) {
+                                       String deviceId,
+                                       String platform) {
         if (userRepo.findByEmailAndDeletedAtIsNull(data.email()).isPresent()) {
             throw new ResponseStatusException(CONFLICT, "Email already exists");
         }
@@ -85,11 +90,12 @@ public class AuthService {
         String access = jwt.createAccessToken(user.getUserId(), user.getEmail(), user.getNickname());
         String refresh = jwt.createRefreshToken(user.getUserId(), user.getEmail());
         saveRefreshToken(user, refresh, deviceId, now);
+        upsertDeviceToken(user.getUserId(), deviceId, platform, data.fcmToken());
 
         return new LoginResult(access, refresh, toUserResponse(user));
     }
 
-    public LoginResult login(String email, String password, String deviceId) {
+    public LoginResult login(String email, String password, String fcmToken, String deviceId, String platform) {
         try {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(email, password)
@@ -105,6 +111,7 @@ public class AuthService {
         String refresh = jwt.createRefreshToken(user.getUserId(), user.getEmail());
 
         saveRefreshToken(user, refresh, deviceId, OffsetDateTime.now());
+        upsertDeviceToken(user.getUserId(), deviceId, platform, fcmToken);
 
         return new LoginResult(access, refresh, toUserResponse(user));
     }
@@ -185,6 +192,24 @@ public class AuthService {
             return ".bin";
         }
         return originalFilename.substring(idx);
+    }
+
+    private void upsertDeviceToken(UUID userId, String deviceId, String platform, String fcmToken) {
+        if (fcmToken == null || fcmToken.isBlank()) {
+            return;
+        }
+        if (deviceId == null || deviceId.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "X-Device-ID required");
+        }
+        if (platform == null || platform.isBlank()) {
+            throw new ResponseStatusException(BAD_REQUEST, "X-OS-Type required");
+        }
+        try {
+            UUID deviceUuid = UUID.fromString(deviceId);
+            deviceService.upsertFcmToken(userId, deviceUuid, platform, fcmToken);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(BAD_REQUEST, "Invalid X-Device-ID");
+        }
     }
 
     public record LoginResult(String accessToken, String refreshToken, UserResponse user) {}

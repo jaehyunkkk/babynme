@@ -7,15 +7,11 @@ import com.babynme.app.api.baby.dto.BabyPhotoListResponse;
 import com.babynme.app.api.baby.dto.BabyResponse;
 import com.babynme.app.api.baby.dto.BabyUpdateRequest;
 import com.babynme.app.api.media.dto.MediaUserSummary;
-import com.babynme.app.api.ai.service.KeywordNormalizer;
+import com.babynme.app.api.media.service.GroupAccessService;
 import com.babynme.app.domain.baby.entity.BabyEntity;
 import com.babynme.app.domain.baby.repository.BabyRepository;
 import com.babynme.app.domain.group.entity.GroupEntity;
-import com.babynme.app.domain.group.entity.GroupMemberEntity;
-import com.babynme.app.domain.group.repository.GroupMemberRepository;
 import com.babynme.app.domain.group.repository.GroupRepository;
-import com.babynme.app.domain.keyword.entity.KeywordEntity;
-import com.babynme.app.domain.keyword.repository.KeywordRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaFileRepository;
@@ -25,7 +21,6 @@ import com.babynme.app.infra.storage.StorageService;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -55,16 +50,15 @@ public class BabyService {
 
     private final BabyRepository babyRepository;
     private final GroupRepository groupRepository;
-    private final GroupMemberRepository groupMemberRepository;
     private final UserRepository userRepository;
     private final StorageService storageService;
-    // private final KeywordRepository keywordRepository; // Removed
     private final MediaItemRepository mediaItemRepository;
     private final MediaFileRepository mediaFileRepository;
+    private final GroupAccessService groupAccessService;
 
     @Transactional
     public BabyResponse createBaby(UUID groupId, BabyCreateRequest request, MultipartFile image, UUID userId) {
-        validateGroupWriteAccess(groupId, userId);
+        groupAccessService.ensureWriteMember(groupId, userId);
         GroupEntity group = groupRepository.findById(groupId)
                 .orElseThrow(() -> new EntityNotFoundException("Group not found with id: " + groupId));
 
@@ -97,7 +91,7 @@ public class BabyService {
     }
 
     public BabyListResponse getBabies(UUID groupId, UUID userId) {
-        validateGroupMember(groupId, userId);
+        groupAccessService.ensureMember(groupId, userId);
         List<BabyEntity> babies = babyRepository.findByGroup_GroupId(groupId);
         List<BabyResponse> babyResponses = babies.stream()
                 .map(BabyResponse::from)
@@ -106,7 +100,7 @@ public class BabyService {
     }
 
     public BabyPhotoListResponse getBabyPhotos(UUID groupId, UUID babyId, String cursor, UUID userId) {
-        validateGroupMember(groupId, userId);
+        groupAccessService.ensureMember(groupId, userId);
 
         BabyEntity baby = babyRepository.findById(babyId)
                 .orElseThrow(() -> new EntityNotFoundException("Baby not found"));
@@ -165,7 +159,7 @@ public class BabyService {
 
     @Transactional
     public void updateBaby(UUID groupId, UUID babyId, BabyUpdateRequest request, MultipartFile image, UUID userId) {
-        validateGroupWriteAccess(groupId, userId);
+        groupAccessService.ensureWriteMember(groupId, userId);
         BabyEntity baby = babyRepository.findById(babyId)
                 .orElseThrow(() -> new EntityNotFoundException("Baby not found with id: " + babyId));
 
@@ -203,7 +197,7 @@ public class BabyService {
 
     @Transactional
     public void deleteBaby(UUID groupId, UUID babyId, UUID userId) {
-        validateGroupWriteAccess(groupId, userId);
+        groupAccessService.ensureWriteMember(groupId, userId);
         BabyEntity baby = babyRepository.findById(babyId)
                 .orElseThrow(() -> new EntityNotFoundException("Baby not found with id: " + babyId));
 
@@ -218,22 +212,6 @@ public class BabyService {
 
         if (pictureUrl != null) {
             storageService.delete(pictureUrl);
-        }
-    }
-
-    private void validateGroupMember(UUID groupId, UUID userId) {
-        userRepository.findById(userId).orElseThrow(() -> new EntityNotFoundException("User not found"));
-        groupMemberRepository.findByGroupGroupIdAndUserUserId(groupId, userId)
-                .orElseThrow(() -> new EntityNotFoundException("User is not a member of the group"));
-    }
-
-    private void validateGroupWriteAccess(UUID groupId, UUID userId) {
-        userRepository.findById(userId).orElseThrow(() -> new EntityNotFoundException("User not found"));
-        GroupMemberEntity member = groupMemberRepository.findByGroupGroupIdAndUserUserId(groupId, userId)
-                .orElseThrow(() -> new EntityNotFoundException("User is not a member of the group"));
-
-        if (member.getRole() == GroupMemberEntity.GroupRole.VIEWER) {
-            throw new AccessDeniedException("User does not have permission to modify group data");
         }
     }
 
