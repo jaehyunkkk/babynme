@@ -21,7 +21,7 @@ public class KeywordEmbeddingJdbcRepository {
 
     public List<KeywordEmbeddingRow> loadRecentEmbeddings(UUID groupId, long modelId, OffsetDateTime since) {
         String sql = """
-            select ke.keyword_id, ke.embedding::text as embedding_text
+            select ke.keyword_id, ke.vector::text as embedding_text
             from public.keyword_embeddings ke
             join public.keywords k on k.keyword_id = ke.keyword_id
             where k.group_id = :groupId

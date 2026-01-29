@@ -11,3 +11,5 @@ export const updateBaby = (groupId, babyId, formData) => api.put(`/groups/${grou
 });
 
 export const deleteBaby = (groupId, babyId) => api.delete(`/groups/${groupId}/babies/${babyId}`);
+
+export const getBabyPhotos = (groupId, babyId, params) => api.get(`/groups/${groupId}/babies/${babyId}/photos`, { params });

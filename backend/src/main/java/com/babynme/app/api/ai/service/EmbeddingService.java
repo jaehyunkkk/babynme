@@ -40,10 +40,12 @@ public class EmbeddingService {
             return;
         }
 
+        log.info("Embedding start. keywordId={}, value={}", keyword.getKeywordId(), keyword.getValue());
         EmbeddingModelEntity model = getOrCreateModel();
         
         Optional<KeywordEmbeddingEntity> existing = embeddingRepository.findByKeywordIdAndModelId(keyword.getKeywordId(), model.getModelId());
         if (existing.isPresent()) {
+            log.info("Embedding skipped (already exists). keywordId={}, modelId={}", keyword.getKeywordId(), model.getModelId());
             return;
         }
 
@@ -59,6 +61,7 @@ public class EmbeddingService {
         }
 
         saveEmbedding(keyword.getKeywordId(), model.getModelId(), vector);
+        log.info("Embedding saved. keywordId={}, modelId={}, dims={}", keyword.getKeywordId(), model.getModelId(), vector.length);
     }
 
     @Transactional
