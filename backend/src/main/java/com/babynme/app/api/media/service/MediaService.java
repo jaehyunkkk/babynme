@@ -1,5 +1,7 @@
 package com.babynme.app.api.media.service;
 
+import com.babynme.app.api.ai.event.AiAnalysisNeededEvent;
+import com.babynme.app.api.ai.service.AiEnqueueService;
 import com.babynme.app.api.media.dto.MediaAlbumItemResponse;
 import com.babynme.app.api.media.dto.MediaAlbumResponse;
 import com.babynme.app.api.media.dto.MediaBatchFileResponse;
@@ -11,8 +13,7 @@ import com.babynme.app.api.media.dto.MediaCaptionRequest;
 import com.babynme.app.api.media.dto.MediaCaptionResponse;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
-import com.babynme.app.api.ai.service.AiEnqueueService;
-import com.babynme.app.api.media.service.FaceRecognitionService; // New import
+import com.babynme.app.api.media.event.FaceRecognitionNeededEvent;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
@@ -25,20 +26,6 @@ import com.babynme.app.infra.storage.StorageService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
-
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -52,6 +39,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
@@ -59,7 +58,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @Service
 @Transactional
 public class MediaService {
-    private static final Logger log = LoggerFactory.getLogger(FaceRecognitionService.class);
+    private static final Logger log = LoggerFactory.getLogger(MediaService.class);
 
     private static final Duration MEDIA_URL_TTL = Duration.ofMinutes(15);
     private static final int PAGE_SIZE = 20;
@@ -73,7 +72,7 @@ public class MediaService {
     private final GroupAccessService groupAccessService;
     private final ObjectMapper objectMapper;
     private final AiEnqueueService aiEnqueueService;
-    private final FaceRecognitionService faceRecognitionService; // New field
+    private final ApplicationEventPublisher eventPublisher;
 
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
@@ -83,7 +82,7 @@ public class MediaService {
                         GroupAccessService groupAccessService,
                         ObjectMapper objectMapper,
                         AiEnqueueService aiEnqueueService,
-                        FaceRecognitionService faceRecognitionService) { // New parameter
+                        ApplicationEventPublisher eventPublisher) {
         this.mediaItemRepository = mediaItemRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.userRepository = userRepository;
@@ -92,7 +91,7 @@ public class MediaService {
         this.groupAccessService = groupAccessService;
         this.objectMapper = objectMapper;
         this.aiEnqueueService = aiEnqueueService;
-        this.faceRecognitionService = faceRecognitionService; // Assign new field
+        this.eventPublisher = eventPublisher;
     }
 
     public MediaBatchResponse uploadBatch(UUID groupId,
@@ -102,7 +101,6 @@ public class MediaService {
                                           UUID idempotencyKey) {
         groupAccessService.ensureWriteMember(groupId, userId);
 
-        //중복 작업 방지 위한 캐싱, 요청 헤더에 idempotencyKey 필요, 일단 사용 안 할 듯
         Optional<MediaBatchResponse> cached = loadIdempotency(userId, groupId, idempotencyKey);
         if (cached.isPresent()) {
             return cached.get();
@@ -149,24 +147,20 @@ public class MediaService {
             endAt = endOfDay.atOffset(ZoneOffset.UTC);
         }
 
-        // 필터가 적용되면 커서 초기화 (새로운 검색 시작)
         if (startDate != null || endDate != null) {
             cursorTakenAt = null;
             cursorMediaId = null;
         }
 
-        // 3. Specification 생성 (동적 쿼리 조립)
         Specification<MediaItemEntity> spec = Specification.where(MediaItemSpec.defaultCondition(groupId))
                 .and(MediaItemSpec.filterDateRange(startAt, endAt))
                 .and(MediaItemSpec.withCursor(cursorTakenAt, cursorMediaId));
 
-        // 4. Pageable 생성 (정렬 조건 포함)
         Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(
                 Sort.Order.desc("takenAt"),
                 Sort.Order.desc("mediaId")
         ));
 
-        // 5. 조회 실행
         Page<MediaItemEntity> pageResult = mediaItemRepository.findAll(spec, pageable);
         List<MediaItemEntity> content = pageResult.getContent();
 
@@ -294,10 +288,10 @@ public class MediaService {
             mediaItem.setStorageUrl(representativeKey);
             mediaItem.setThumbUrl(null);
             mediaItemRepository.save(mediaItem);
-            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, item.caption());
-            log.info("ai enqueue finished");
-            faceRecognitionService.identifyAndLinkBaby(groupId, mediaId); // New call
-            log.info("face recognition finished");
+            
+            eventPublisher.publishEvent(new AiAnalysisNeededEvent(groupId, mediaId, item.caption()));
+            eventPublisher.publishEvent(new FaceRecognitionNeededEvent(mediaId, groupId));
+            log.info("Published AiAnalysisNeededEvent and FaceRecognitionNeededEvent for mediaId: {}", mediaId);
 
             if ("SUCCESS".equals(frontOutcome.status)) {
                 mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
@@ -496,17 +490,4 @@ public class MediaService {
     private record UploadOutcome(String status, String key, String thumbKey) {}
 
     private record Cursor(OffsetDateTime takenAt, UUID mediaId) {}
-
-    private void enqueueVisionAndCaptionAfterCommit(UUID groupId, UUID mediaId, String caption) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, caption);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                aiEnqueueService.enqueueVisionAndCaptionAnalysis(groupId, mediaId, caption);
-            }
-        });
-    }
 }

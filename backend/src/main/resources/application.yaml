@@ -30,5 +30,5 @@ baby:
   face:
     recognition:
       enabled: true
-      base-url: http://i14a602.p.ssafy.io:8082
+      base-url: ${FACE_RECOG_URL}
 
