@@ -40,6 +40,12 @@ public class MediaItemEntity {
     @Column(name = "taken_at")
     private OffsetDateTime takenAt;
 
+    @Column(name = "camera_facing")
+    private String cameraFacing;
+
+    @Column(name = "orientation")
+    private Short orientation;
+
     @Column(name = "created_at")
     private OffsetDateTime createdAt;
 

@@ -5,9 +5,17 @@ import java.util.UUID;
 
 public record MediaAlbumItemResponse(
         UUID mediaId,
+        UUID groupId,
+        MediaUserSummary uploadedBy,
         String mediaType,
-        String caption,
-        OffsetDateTime takenAt,
+        String thumbUrl,
         String storageUrl,
-        String thumbUrl
+        String subThumbUrl,
+        String subStorageUrl,
+        OffsetDateTime takenAt,
+        String cameraFacing,
+        Short orientation,
+        String caption,
+        OffsetDateTime createdAt,
+        OffsetDateTime updatedAt
 ) {}

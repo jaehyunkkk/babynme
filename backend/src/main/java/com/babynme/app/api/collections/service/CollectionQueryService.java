@@ -4,6 +4,7 @@ import com.babynme.app.api.collections.dto.CollectionKeywordResponse;
 import com.babynme.app.api.collections.dto.CollectionMediaResponse;
 import com.babynme.app.api.collections.dto.CollectionsResponse;
 import com.babynme.app.api.media.dto.MediaAlbumItemResponse;
+import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.media.service.GroupAccessService;
 import com.babynme.app.domain.cluster.entity.ClusterEntity;
 import com.babynme.app.domain.cluster.entity.GroupActiveRunEntity;
@@ -12,8 +13,11 @@ import com.babynme.app.domain.cluster.repository.ClusterRepository;
 import com.babynme.app.domain.cluster.repository.GroupActiveRunRepository;
 import com.babynme.app.domain.keyword.entity.KeywordEntity;
 import com.babynme.app.domain.keyword.repository.KeywordRepository;
+import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
+import com.babynme.app.domain.media.repository.MediaFileRepository;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
+import com.babynme.app.domain.user.repository.UserRepository;
 import com.babynme.app.infra.storage.StorageService;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -42,7 +46,9 @@ public class CollectionQueryService {
     private final ClusterRepository clusterRepository;
     private final ClusterMemberRepository clusterMemberRepository;
     private final KeywordRepository keywordRepository;
+    private final MediaFileRepository mediaFileRepository;
     private final MediaItemRepository mediaItemRepository;
+    private final UserRepository userRepository;
     private final StorageService storageService;
 
     public CollectionQueryService(GroupAccessService groupAccessService,
@@ -50,14 +56,18 @@ public class CollectionQueryService {
                                   ClusterRepository clusterRepository,
                                   ClusterMemberRepository clusterMemberRepository,
                                   KeywordRepository keywordRepository,
+                                  MediaFileRepository mediaFileRepository,
                                   MediaItemRepository mediaItemRepository,
+                                  UserRepository userRepository,
                                   StorageService storageService) {
         this.groupAccessService = groupAccessService;
         this.groupActiveRunRepository = groupActiveRunRepository;
         this.clusterRepository = clusterRepository;
         this.clusterMemberRepository = clusterMemberRepository;
         this.keywordRepository = keywordRepository;
+        this.mediaFileRepository = mediaFileRepository;
         this.mediaItemRepository = mediaItemRepository;
+        this.userRepository = userRepository;
         this.storageService = storageService;
     }
 
@@ -155,15 +165,36 @@ public class CollectionQueryService {
             );
         }
 
+        Map<UUID, MediaSideUrls> sideUrls = loadSideUrls(page);
         List<MediaAlbumItemResponse> items = new ArrayList<>();
         for (MediaItemEntity item : page) {
+            MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUserId())
+                    .map(user -> new MediaUserSummary(
+                            user.getUserId(),
+                            user.getNickname(),
+                            storageService.presignGetUrl(user.getProfileImageUrl(), MEDIA_URL_TTL)
+                    ))
+                    .orElse(null);
+            MediaSideUrls sides = sideUrls.get(item.getMediaId());
+            String rearKey = sides != null && sides.rearKey != null ? sides.rearKey : item.getStorageUrl();
+            String rearThumbKey = sides != null && sides.rearThumbKey != null ? sides.rearThumbKey : item.getThumbUrl();
+            String frontKey = sides != null ? sides.frontKey : null;
+            String frontThumbKey = sides != null ? sides.frontThumbKey : null;
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
+                    item.getGroupId(),
+                    uploadedBy,
                     item.getMediaType(),
-                    item.getCaption(),
+                    storageService.presignGetUrl(rearThumbKey, MEDIA_URL_TTL),
+                    storageService.presignGetUrl(rearKey, MEDIA_URL_TTL),
+                    storageService.presignGetUrl(frontThumbKey, MEDIA_URL_TTL),
+                    storageService.presignGetUrl(frontKey, MEDIA_URL_TTL),
                     item.getTakenAt(),
-                    storageService.presignGetUrl(item.getStorageUrl(), MEDIA_URL_TTL),
-                    storageService.presignGetUrl(item.getThumbUrl(), MEDIA_URL_TTL)
+                    item.getCameraFacing(),
+                    item.getOrientation(),
+                    item.getCaption(),
+                    item.getCreatedAt(),
+                    item.getUpdatedAt()
             ));
         }
 
@@ -174,6 +205,40 @@ public class CollectionQueryService {
         }
 
         return new CollectionMediaResponse(items, nextCursor);
+    }
+
+    private Map<UUID, MediaSideUrls> loadSideUrls(List<MediaItemEntity> items) {
+        Map<UUID, MediaSideUrls> map = new HashMap<>();
+        if (items == null || items.isEmpty()) {
+            return map;
+        }
+        List<UUID> mediaIds = items.stream().map(MediaItemEntity::getMediaId).toList();
+        List<MediaFileEntity> files = mediaFileRepository.findByMediaIdIn(mediaIds);
+        for (MediaFileEntity file : files) {
+            if (file == null || file.getMediaId() == null) {
+                continue;
+            }
+            MediaSideUrls side = map.computeIfAbsent(file.getMediaId(), k -> new MediaSideUrls());
+            String variant = file.getVariant();
+            if (variant == null) {
+                continue;
+            }
+            if ("FRONT".equalsIgnoreCase(variant)) {
+                side.frontKey = file.getStorageUrl();
+                side.frontThumbKey = file.getThumbUrl();
+            } else if ("REAR".equalsIgnoreCase(variant)) {
+                side.rearKey = file.getStorageUrl();
+                side.rearThumbKey = file.getThumbUrl();
+            }
+        }
+        return map;
+    }
+
+    private static class MediaSideUrls {
+        private String frontKey;
+        private String rearKey;
+        private String frontThumbKey;
+        private String rearThumbKey;
     }
 
     private static String formatCursor(OffsetDateTime takenAt, UUID mediaId) {

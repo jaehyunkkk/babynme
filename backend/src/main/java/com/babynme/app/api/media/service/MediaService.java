@@ -18,6 +18,7 @@ import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
+import com.babynme.app.domain.media.entity.MediaFileEntity;
 import com.babynme.app.domain.media.repository.MediaFileRepository;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
 import com.babynme.app.domain.media.repository.MediaItemSpec;
@@ -164,15 +165,36 @@ public class MediaService {
         Page<MediaItemEntity> pageResult = mediaItemRepository.findAll(spec, pageable);
         List<MediaItemEntity> content = pageResult.getContent();
 
+        Map<UUID, MediaSideUrls> sideUrls = loadSideUrls(content);
         List<MediaAlbumItemResponse> items = new ArrayList<>();
         for (MediaItemEntity item : content) {
+            MediaUserSummary uploadedBy = userRepository.findByUserIdAndDeletedAtIsNull(item.getUserId())
+                    .map(user -> new MediaUserSummary(
+                            user.getUserId(),
+                            user.getNickname(),
+                            storageService.presignGetUrl(user.getProfileImageUrl(), MEDIA_URL_TTL)
+                    ))
+                    .orElse(null);
+            MediaSideUrls sides = sideUrls.get(item.getMediaId());
+            String rearKey = sides != null && sides.rearKey != null ? sides.rearKey : item.getStorageUrl();
+            String rearThumbKey = sides != null && sides.rearThumbKey != null ? sides.rearThumbKey : item.getThumbUrl();
+            String frontKey = sides != null ? sides.frontKey : null;
+            String frontThumbKey = sides != null ? sides.frontThumbKey : null;
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
+                    item.getGroupId(),
+                    uploadedBy,
                     item.getMediaType(),
-                    item.getCaption(),
+                    storageService.presignGetUrl(rearThumbKey, MEDIA_URL_TTL),
+                    storageService.presignGetUrl(rearKey, MEDIA_URL_TTL),
+                    storageService.presignGetUrl(frontThumbKey, MEDIA_URL_TTL),
+                    storageService.presignGetUrl(frontKey, MEDIA_URL_TTL),
                     item.getTakenAt(),
-                    storageService.presignGetUrl(item.getStorageUrl(), MEDIA_URL_TTL),
-                    storageService.presignGetUrl(item.getThumbUrl(), MEDIA_URL_TTL)
+                    item.getCameraFacing(),
+                    item.getOrientation(),
+                    item.getCaption(),
+                    item.getCreatedAt(),
+                    item.getUpdatedAt()
             ));
         }
 
@@ -183,6 +205,40 @@ public class MediaService {
         }
 
         return new MediaAlbumResponse(items, nextCursor);
+    }
+
+    private Map<UUID, MediaSideUrls> loadSideUrls(List<MediaItemEntity> items) {
+        Map<UUID, MediaSideUrls> map = new HashMap<>();
+        if (items == null || items.isEmpty()) {
+            return map;
+        }
+        List<UUID> mediaIds = items.stream().map(MediaItemEntity::getMediaId).toList();
+        List<MediaFileEntity> files = mediaFileRepository.findByMediaIdIn(mediaIds);
+        for (MediaFileEntity file : files) {
+            if (file == null || file.getMediaId() == null) {
+                continue;
+            }
+            MediaSideUrls side = map.computeIfAbsent(file.getMediaId(), k -> new MediaSideUrls());
+            String variant = file.getVariant();
+            if (variant == null) {
+                continue;
+            }
+            if ("FRONT".equalsIgnoreCase(variant)) {
+                side.frontKey = file.getStorageUrl();
+                side.frontThumbKey = file.getThumbUrl();
+            } else if ("REAR".equalsIgnoreCase(variant)) {
+                side.rearKey = file.getStorageUrl();
+                side.rearThumbKey = file.getThumbUrl();
+            }
+        }
+        return map;
+    }
+
+    private static class MediaSideUrls {
+        private String frontKey;
+        private String rearKey;
+        private String frontThumbKey;
+        private String rearThumbKey;
     }
 
     @Transactional(readOnly = true)
