@@ -1,9 +1,13 @@
-import api from './axios';
+import apiClient from './axios';
 
-export const createSlideshow = (groupId, data) => api.post(`/groups/${groupId}/slideshows`, data);
+export const createSlideshow = (groupId, data) => {
+  return apiClient.post(`/groups/${groupId}/slideshows`, data);
+};
 
-export const getSlideshow = (groupId, slideshowId) => api.get(`/groups/${groupId}/slideshows/${slideshowId}`);
+export const listSlideshows = (groupId) => {
+  return apiClient.get(`/groups/${groupId}/slideshows`);
+};
 
-export const listSlideshows = (groupId) => api.get(`/groups/${groupId}/slideshows`);
-
-export const exportSlideshow = (groupId, slideshowId, data) => api.post(`/groups/${groupId}/slideshows/${slideshowId}/export`, data);
+export const getSlideshow = (groupId, slideshowId) => {
+  return apiClient.get(`/groups/${groupId}/slideshows/${slideshowId}`);
+};
