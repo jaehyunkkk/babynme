@@ -19,6 +19,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -59,64 +60,87 @@ public class AsyncSlideshowProcessor {
             }
 
             tempDir = Files.createTempDirectory("slideshow_" + slideshowId);
-            File listFile = new File(tempDir.toFile(), "input.txt");
-            
-            try (BufferedWriter writer = new BufferedWriter(new FileWriter(listFile))) {
-                for (SlideshowItemEntity item : items) {
-                    MediaItemEntity media = mediaItemRepository.findById(item.getMediaId()).orElse(null);
-                    if (media != null && "PHOTO".equalsIgnoreCase(media.getMediaType())) {
-                        byte[] data = storageService.download(media.getStorageUrl());
-                        if (data != null) {
-                            String ext = getExtension(media.getStorageUrl());
-                            File imageFile = new File(tempDir.toFile(), "img_" + item.getSeq() + ext);
-                            Files.write(imageFile.toPath(), data);
-
-                            writer.write("file '" + imageFile.getAbsolutePath().replace("\\", "/") + "'");
-                            writer.newLine();
-                            writer.write("duration 3");
-                            writer.newLine();
-                        }
-                    }
-                }
-                // Repeat the last entry to ensure it's displayed for the full duration
-                if (!items.isEmpty()) {
-                    SlideshowItemEntity lastItem = items.get(items.size() - 1);
-                    MediaItemEntity media = mediaItemRepository.findById(lastItem.getMediaId()).orElse(null);
-                    if (media != null) {
+            List<String> imageFilePaths = new ArrayList<>();
+            for (SlideshowItemEntity item : items) {
+                MediaItemEntity media = mediaItemRepository.findById(item.getMediaId()).orElse(null);
+                if (media != null && "PHOTO".equalsIgnoreCase(media.getMediaType())) {
+                    byte[] data = storageService.download(media.getStorageUrl());
+                    if (data != null) {
                         String ext = getExtension(media.getStorageUrl());
-                        File imageFile = new File(tempDir.toFile(), "img_" + lastItem.getSeq() + ext);
-                        if (imageFile.exists()) {
-                            writer.write("file '" + imageFile.getAbsolutePath().replace("\\", "/") + "'");
-                            writer.newLine();
-                        }
+                        File imageFile = new File(tempDir.toFile(), "img_" + item.getSeq() + ext);
+                        Files.write(imageFile.toPath(), data);
+                        imageFilePaths.add(imageFile.getAbsolutePath());
                     }
                 }
             }
 
-            File outputFile = new File(tempDir.toFile(), "output.mp4");
-            
-            // Get internal ffmpeg path from JAVE2
-            String ffmpegPath = new DefaultFFMPEGLocator().getExecutablePath();
+            if (imageFilePaths.isEmpty()) {
+                log.warn("No images could be downloaded for slideshow {}", slideshowId);
+                entity.setStatus("FAILED");
+                slideshowRepository.save(entity);
+                return;
+            }
 
-            ProcessBuilder pb = new ProcessBuilder(
-                    ffmpegPath,
-                    "-f", "concat",
-                    "-safe", "0",
-                    "-i", listFile.getAbsolutePath(),
-                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-                    "-r", "25",
-                    "-y",
-                    outputFile.getAbsolutePath()
-            );
+            File outputFile = new File(tempDir.toFile(), "output.mp4");
+            String ffmpegPath = new DefaultFFMPEGLocator().getExecutablePath();
+            
+            List<String> command = new ArrayList<>();
+            command.add(ffmpegPath);
+
+            final int duration = 3; // seconds per image
+            final int transitionDuration = 1; // seconds for transition
+
+            // Add all images as inputs with loop and duration
+            for (String path : imageFilePaths) {
+                command.add("-loop");
+                command.add("1");
+                command.add("-t");
+                command.add(String.valueOf(duration));
+                command.add("-i");
+                command.add(path);
+            }
+
+            StringBuilder filterComplex = new StringBuilder();
+            
+            // Scale and pad all inputs
+            for (int i = 0; i < imageFilePaths.size(); i++) {
+                filterComplex.append("[").append(i).append(":v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:-1:-1,setsar=1,format=yuv420p[v").append(i).append("];");
+            }
+
+            // Chain transitions
+            String currentStream = "[v0]";
+            if (imageFilePaths.size() > 1) {
+                for (int i = 0; i < imageFilePaths.size() - 1; i++) {
+                    int offset = (i + 1) * duration - transitionDuration;
+                    String nextStream = "[v" + (i + 1) + "]";
+                    String outStream = "[out" + i + "]";
+                    filterComplex.append(currentStream).append(nextStream).append("xfade=transition=fade:duration=").append(transitionDuration).append(":offset=").append(offset).append(outStream);
+                    if (i < imageFilePaths.size() - 2) {
+                        filterComplex.append(";");
+                    }
+                    currentStream = outStream;
+                }
+            } else {
+                 filterComplex.setLength(filterComplex.length() - 1);
+            }
+            
+            command.add("-filter_complex");
+            command.add(filterComplex.toString());
+            command.add("-map");
+            command.add(currentStream);
+            command.add("-y");
+            command.add(outputFile.getAbsolutePath());
+            
+            log.error("FFmpeg command: {}", String.join(" ", command));
+            ProcessBuilder pb = new ProcessBuilder(command);
             
             pb.redirectErrorStream(true);
             Process process = pb.start();
             
-            // Read output to prevent blocking
             try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(process.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    log.debug("[FFmpeg] {}", line);
+                    log.error("[FFmpeg] {}", line);
                 }
             }
             
