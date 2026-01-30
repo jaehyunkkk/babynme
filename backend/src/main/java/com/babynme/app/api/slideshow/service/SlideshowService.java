@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.function.Function;
 
 import static org.springframework.http.HttpStatus.*;
 
@@ -105,7 +106,11 @@ public class SlideshowService {
         }
 
         List<MediaItemEntity> mediaItems = mediaItemRepository.findAll(spec, Sort.by(Sort.Direction.ASC, "takenAt"));
-        log.info("Found {} media items for slideshow", mediaItems.size());
+        mediaItems = mediaItems.stream()
+            .collect(Collectors.toMap(MediaItemEntity::getMediaId, Function.identity(), (m1, m2) -> m1))
+            .values()
+            .stream()
+            .collect(Collectors.toList());
 
         SlideshowEntity entity = new SlideshowEntity();
         entity.setSlideshowId(UUID.randomUUID());
