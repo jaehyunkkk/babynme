@@ -6,6 +6,7 @@ import { getBabies, createBaby, updateBaby, deleteBaby, getBabyPhotos } from '..
 import { getAlbums, uploadMediaBatch, getMediaDetail, updateCaption, deleteMedia } from '../api/media';
 import { getInviteCodes, refreshInviteCodes, getGroupMembers, updateGroup, leaveGroup, getMyGroup } from '../api/group';
 import { getCollections, getCollectionMedia } from '../api/collections';
+import { runTagClustering } from '../api/batch';
 
 const GroupDetail = () => {
   const { groupId } = useParams();
@@ -23,6 +24,7 @@ const GroupDetail = () => {
   const [collectionMedia, setCollectionMedia] = useState([]);
   const [collectionNextCursor, setCollectionNextCursor] = useState(null);
   const [selectedKeyword, setSelectedKeyword] = useState(null);
+  const [isClustering, setIsClustering] = useState(false);
   const [albumsCursor, setAlbumsCursor] = useState('');
   const [albumsNextCursor, setAlbumsNextCursor] = useState('');
   const [albumsStartDate, setAlbumsStartDate] = useState('');
@@ -114,6 +116,19 @@ const GroupDetail = () => {
       setCollectionNextCursor(res.data.nextCursor || null);
     } catch (err) {
       setAlert('컬렉션 미디어를 불러오는데 실패했습니다.');
+    }
+  };
+
+  const handleRunTagClustering = async () => {
+    setAlert('');
+    setIsClustering(true);
+    try {
+      await runTagClustering();
+      setAlert('태그 클러스터링 배치 실행을 요청했습니다.');
+    } catch (err) {
+      setAlert('태그 클러스터링 배치 요청에 실패했습니다.');
+    } finally {
+      setIsClustering(false);
     }
   };
 
@@ -388,6 +403,16 @@ const GroupDetail = () => {
                       </Button>
                     </Col>
                   </Row>
+                  <div className="mt-2">
+                    <Button
+                      variant="outline-warning"
+                      className="w-100"
+                      onClick={handleRunTagClustering}
+                      disabled={isClustering}
+                    >
+                      {isClustering ? '실행 중...' : '태그 클러스터링 실행'}
+                    </Button>
+                  </div>
                 </Card.Body>
               </Card>
 
