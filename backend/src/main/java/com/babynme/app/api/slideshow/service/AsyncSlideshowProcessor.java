@@ -70,8 +70,7 @@ public class AsyncSlideshowProcessor {
                             String ext = getExtension(media.getStorageUrl());
                             File imageFile = new File(tempDir.toFile(), "img_" + item.getSeq() + ext);
                             Files.write(imageFile.toPath(), data);
-                            
-                            // FFmpeg concat format
+
                             writer.write("file '" + imageFile.getAbsolutePath().replace("\\", "/") + "'");
                             writer.newLine();
                             writer.write("duration 3");
@@ -79,9 +78,19 @@ public class AsyncSlideshowProcessor {
                         }
                     }
                 }
-                // FFmpeg concat directive: the last file should be specified without a duration 
-                // or repeat the last file if needed for some versions. 
-                // Usually, the last duration is ignored unless followed by another file.
+                // Repeat the last entry to ensure it's displayed for the full duration
+                if (!items.isEmpty()) {
+                    SlideshowItemEntity lastItem = items.get(items.size() - 1);
+                    MediaItemEntity media = mediaItemRepository.findById(lastItem.getMediaId()).orElse(null);
+                    if (media != null) {
+                        String ext = getExtension(media.getStorageUrl());
+                        File imageFile = new File(tempDir.toFile(), "img_" + lastItem.getSeq() + ext);
+                        if (imageFile.exists()) {
+                            writer.write("file '" + imageFile.getAbsolutePath().replace("\\", "/") + "'");
+                            writer.newLine();
+                        }
+                    }
+                }
             }
 
             File outputFile = new File(tempDir.toFile(), "output.mp4");
@@ -89,15 +98,14 @@ public class AsyncSlideshowProcessor {
             // Get internal ffmpeg path from JAVE2
             String ffmpegPath = new DefaultFFMPEGLocator().getExecutablePath();
 
-            // ffmpeg -f concat -safe 0 -i input.txt -vsync vfr -pix_fmt yuv420p output.mp4
             ProcessBuilder pb = new ProcessBuilder(
                     ffmpegPath,
                     "-f", "concat",
                     "-safe", "0",
                     "-i", listFile.getAbsolutePath(),
-                    "-vsync", "vfr",
-                    "-pix_fmt", "yuv420p",
-                    "-y", // overwrite
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+                    "-r", "25",
+                    "-y",
                     outputFile.getAbsolutePath()
             );
             

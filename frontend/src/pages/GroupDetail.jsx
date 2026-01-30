@@ -19,6 +19,7 @@ import MediaUploadModal from './components/MediaUploadModal';
 import MediaDetailModal from './components/MediaDetailModal';
 import InviteCodeModal from './components/InviteCodeModal';
 import GroupEditModal from './components/GroupEditModal';
+import SlideshowTab from './components/SlideshowTab';
 
 const GroupDetail = () => {
   const { groupId } = useParams();
@@ -339,6 +340,7 @@ const GroupDetail = () => {
           <Nav.Item><Nav.Link eventKey="media">미디어</Nav.Link></Nav.Item>
           <Nav.Item><Nav.Link eventKey="members">멤버</Nav.Link></Nav.Item>
           <Nav.Item><Nav.Link eventKey="collections">컬렉션</Nav.Link></Nav.Item>
+          <Nav.Item><Nav.Link eventKey="slideshow">슬라이드쇼</Nav.Link></Nav.Item>
           <Nav.Item><Nav.Link eventKey="settings">설정</Nav.Link></Nav.Item>
         </Nav>
 
@@ -390,6 +392,11 @@ const GroupDetail = () => {
               openMediaDetail={openMediaDetail}
               collectionNextCursor={collectionNextCursor}
               fetchMoreCollectionMedia={fetchMoreCollectionMedia}
+            />
+          </Tab.Pane>
+          <Tab.Pane eventKey="slideshow">
+            <SlideshowTab
+              groupId={groupId}
             />
           </Tab.Pane>
           <Tab.Pane eventKey="settings">

@@ -10,6 +10,13 @@ import com.babynme.app.domain.slideshow.entity.SlideshowItemEntity;
 import com.babynme.app.domain.slideshow.repository.SlideshowItemRepository;
 import com.babynme.app.domain.slideshow.repository.SlideshowRepository;
 import com.babynme.app.infra.storage.StorageService;
+import com.babynme.app.domain.cluster.repository.GroupActiveRunRepository;
+import com.babynme.app.domain.cluster.repository.ClusterRepository;
+import com.babynme.app.domain.cluster.repository.ClusterMemberRepository;
+import com.babynme.app.domain.cluster.entity.GroupActiveRunEntity;
+import com.babynme.app.domain.cluster.entity.ClusterEntity;
+import org.springframework.transaction.support.TransactionSynchronizationAdapter;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -26,9 +33,14 @@ import java.util.stream.Collectors;
 
 import static org.springframework.http.HttpStatus.*;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+// ...
 @Service
 @Transactional
 public class SlideshowService {
+
+    private static final Logger log = LoggerFactory.getLogger(SlideshowService.class);
 
     private final SlideshowRepository slideshowRepository;
     private final SlideshowItemRepository slideshowItemRepository;
@@ -36,19 +48,28 @@ public class SlideshowService {
     private final GroupAccessService groupAccessService;
     private final StorageService storageService;
     private final AsyncSlideshowProcessor asyncSlideshowProcessor;
+    private final com.babynme.app.domain.cluster.repository.GroupActiveRunRepository groupActiveRunRepository;
+    private final com.babynme.app.domain.cluster.repository.ClusterRepository clusterRepository;
+    private final com.babynme.app.domain.cluster.repository.ClusterMemberRepository clusterMemberRepository;
 
     public SlideshowService(SlideshowRepository slideshowRepository,
                             SlideshowItemRepository slideshowItemRepository,
                             MediaItemRepository mediaItemRepository,
                             GroupAccessService groupAccessService,
                             StorageService storageService,
-                            AsyncSlideshowProcessor asyncSlideshowProcessor) {
+                            AsyncSlideshowProcessor asyncSlideshowProcessor,
+                            com.babynme.app.domain.cluster.repository.GroupActiveRunRepository groupActiveRunRepository,
+                            com.babynme.app.domain.cluster.repository.ClusterRepository clusterRepository,
+                            com.babynme.app.domain.cluster.repository.ClusterMemberRepository clusterMemberRepository) {
         this.slideshowRepository = slideshowRepository;
         this.slideshowItemRepository = slideshowItemRepository;
         this.mediaItemRepository = mediaItemRepository;
         this.groupAccessService = groupAccessService;
         this.storageService = storageService;
         this.asyncSlideshowProcessor = asyncSlideshowProcessor;
+        this.groupActiveRunRepository = groupActiveRunRepository;
+        this.clusterRepository = clusterRepository;
+        this.clusterMemberRepository = clusterMemberRepository;
     }
 
     public SlideshowResponse createSlideshow(UUID groupId, UUID userId, SlideshowCreateRequest request) {
@@ -62,11 +83,29 @@ public class SlideshowService {
             spec = spec.and(MediaItemSpec.filterDateRange(startAt, endAt));
         } else if ("KEYWORD".equalsIgnoreCase(request.projectType())) {
             if (request.keywordId() != null) {
-                spec = spec.and(MediaItemSpec.hasKeywords(List.of(request.keywordId())));
+                // Get active run for the group
+                GroupActiveRunEntity activeRun = groupActiveRunRepository.findByGroupId(groupId)
+                        .orElse(null);
+                if (activeRun != null) {
+                    // Find the cluster for the canonical keyword
+                    ClusterEntity cluster = clusterRepository.findByRunIdAndCanonicalTagId(activeRun.getActiveTagRunId(), request.keywordId())
+                            .orElse(null);
+                    if (cluster != null) {
+                        // Find all keyword IDs in that cluster
+                        List<UUID> allKeywordIds = clusterMemberRepository.findKeywordIdsByClusterId(cluster.getClusterId());
+                        if (!allKeywordIds.isEmpty()) {
+                            spec = spec.and(MediaItemSpec.hasKeywords(allKeywordIds));
+                        }
+                    }
+                }
+                if (spec == MediaItemSpec.defaultCondition(groupId)) { // If no cluster was found, fall back to single keyword
+                    spec = spec.and(MediaItemSpec.hasKeywords(List.of(request.keywordId())));
+                }
             }
         }
 
         List<MediaItemEntity> mediaItems = mediaItemRepository.findAll(spec, Sort.by(Sort.Direction.ASC, "takenAt"));
+        log.info("Found {} media items for slideshow", mediaItems.size());
 
         SlideshowEntity entity = new SlideshowEntity();
         entity.setSlideshowId(UUID.randomUUID());
@@ -92,7 +131,12 @@ public class SlideshowService {
         }
         slideshowItemRepository.saveAll(items);
 
-        asyncSlideshowProcessor.processSlideshow(entity.getSlideshowId());
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronizationAdapter() {
+            @Override
+            public void afterCommit() {
+                asyncSlideshowProcessor.processSlideshow(entity.getSlideshowId());
+            }
+        });
 
         return new SlideshowResponse(entity.getSlideshowId(), entity.getStatus());
     }
