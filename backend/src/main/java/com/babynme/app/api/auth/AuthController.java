@@ -27,9 +27,10 @@ public class AuthController {
     public ResponseEntity<LoginResponse> signup(
             @RequestPart("data") SignupData data,
             @RequestPart(value = "profile_image", required = false) MultipartFile profileImage,
-            @RequestHeader(value = "X-Device-ID", required = false) String deviceId
+            @RequestHeader(value = "X-Device-ID", required = false) String deviceId,
+            @RequestHeader(value = "X-OS-Type", required = false) String platform
     ) {
-        var result = authService.signupMultipart(data, profileImage, deviceId);
+        var result = authService.signupMultipart(data, profileImage, deviceId, platform);
         return ResponseEntity.status(HttpStatus.CREATED).body(new LoginResponse(
                 result.accessToken(),
                 result.refreshToken(),
@@ -40,10 +41,11 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
             @RequestBody LoginRequest req,
-            @RequestHeader(value = "X-Device-ID", required = false) String deviceId
+            @RequestHeader(value = "X-Device-ID", required = false) String deviceId,
+            @RequestHeader(value = "X-OS-Type", required = false) String platform
     ) {
         System.out.println("AuthController.login called with email: " + req.email() + ", deviceId: " + deviceId);
-        var result = authService.login(req.email(), req.password(), deviceId);
+        var result = authService.login(req.email(), req.password(), req.fcmToken(), deviceId, platform);
         return ResponseEntity.ok(new LoginResponse(
                 result.accessToken(),
                 result.refreshToken(),
