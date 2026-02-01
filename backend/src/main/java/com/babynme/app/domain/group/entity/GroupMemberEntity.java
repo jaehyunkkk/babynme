@@ -29,9 +29,10 @@ public class GroupMemberEntity {
     @JoinColumn(name = "user_id", nullable = false)
     private UserEntity user;
 
-    @Enumerated(EnumType.STRING)
+    //@Enumerated(EnumType.STRING)
     @Column(name = "relation")
-    private GroupRelation relation;
+    //private GroupRelation relation;
+    private String relation;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false)
@@ -51,10 +52,10 @@ public class GroupMemberEntity {
         VIEWER
     }
 
-    public enum GroupRelation {
-        MOTHER,
-        FATHER,
-        GRANDMOTHER,
-        GRANDFATHER
-    }
+//    public enum GroupRelation {
+//        MOTHER,
+//        FATHER,
+//        GRANDMOTHER,
+//        GRANDFATHER
+//    }
 }

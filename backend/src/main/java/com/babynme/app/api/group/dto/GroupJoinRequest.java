@@ -11,5 +11,5 @@ import lombok.Setter;
 @AllArgsConstructor
 @NoArgsConstructor
 public class GroupJoinRequest {
-    private GroupMemberEntity.GroupRelation relation;
+    private String relation;
 }
