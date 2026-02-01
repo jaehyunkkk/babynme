@@ -11,7 +11,7 @@ const SlideshowTab = ({ groupId }) => {
 
   const [collections, setCollections] = useState([]);
   const [createForm, setCreateForm] = useState({
-    projectType: 'TIME',
+    projectType: 'PERIOD',
     startDate: '',
     endDate: '',
     keywordId: ''
@@ -65,7 +65,7 @@ const SlideshowTab = ({ groupId }) => {
         delete requestData.keywordId;
       }
       await createSlideshow(groupId, requestData);
-      setCreateForm({ projectType: 'TIME', startDate: '', endDate: '', keywordId: '' });
+      setCreateForm({ projectType: 'PERIOD', startDate: '', endDate: '', keywordId: '' });
       fetchSlideshows(); // Refresh the list
     } catch (err) {
       setError('슬라이드쇼 생성에 실패했습니다.');
@@ -91,11 +91,11 @@ const SlideshowTab = ({ groupId }) => {
                 <Form.Group className="mb-3">
                   <Form.Label>프로젝트 타입</Form.Label>
                   <Form.Select name="projectType" value={createForm.projectType} onChange={handleFormChange}>
-                    <option value="TIME">시간</option>
+                    <option value="PERIOD">시간</option>
                     <option value="KEYWORD">키워드</option>
                   </Form.Select>
                 </Form.Group>
-                {createForm.projectType === 'TIME' && (
+                {createForm.projectType === 'PERIOD' && (
                   <>
                     <Form.Group className="mb-3">
                       <Form.Label>시작일</Form.Label>

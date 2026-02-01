@@ -1,9 +1,14 @@
 package com.babynme.app.api.slideshow.dto;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 public record SlideshowDetailResponse(
-    Integer mediaCount,
+    String projectType,
+    LocalDate startDate,
+    LocalDate endDate,
+    UUID keywordId,
+    String resultThumbUrl,
     String resultUrl,
-    String resultThumbUrl
+    Integer mediaCount
 ) {}
