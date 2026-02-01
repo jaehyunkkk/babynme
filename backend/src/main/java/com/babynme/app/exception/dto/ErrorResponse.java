@@ -1,4 +1,4 @@
-package com.babynme.exception.dto;
+package com.babynme.app.exception.dto;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;

@@ -1,4 +1,4 @@
-package com.babynme.exception;
+package com.babynme.app.exception;
 
 import lombok.Getter;
 
