@@ -86,9 +86,11 @@ public class AuthService {
         user.setUpdatedAt(now);
         userRepo.save(user);
 
+        String access = jwt.createAccessToken(user.getUserId(), user.getEmail(), user.getNickname());
+        String refresh = jwt.createRefreshToken(user.getUserId(), user.getEmail());
         upsertDeviceToken(user.getUserId(), deviceId, platform, data.fcmToken());
 
-        return new LoginResult(null, null, toUserResponse(user));
+        return new LoginResult(access, refresh, toUserResponse(user));
     }
 
     public LoginResult login(String email, String password, String fcmToken, String deviceId, String platform) {
