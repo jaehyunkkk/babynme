@@ -6,5 +6,5 @@ import lombok.Data;
 @Data
 public class GroupCreateRequest {
     private String groupName;
-    private GroupMemberEntity.GroupRelation relation;
+    private String relation;
 }
