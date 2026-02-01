@@ -37,10 +37,7 @@ public class SecurityConfig {
                                 "/*",
                                 "/api/v1/auth/login",
                                 "/api/v1/auth/refresh",
-                                "/api/v1/auth/signup",
-                                "/api/v1/batch/**",
-                                "/groups/**",
-                                "/api/v1/groups/**"
+                                "/api/v1/auth/signup"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )

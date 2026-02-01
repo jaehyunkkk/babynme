@@ -28,6 +28,7 @@ public class S3StorageService implements StorageService {
     @Value("${spring.aws.region}")
     private String region;
 
+    // TODO: upload 통합
     @Override
     public String upload(String key, MultipartFile file) throws IOException {
         PutObjectRequest req = PutObjectRequest.builder()
@@ -73,6 +74,7 @@ public class S3StorageService implements StorageService {
         return String.format("https://%s.s3.%s.amazonaws.com/%s", bucket, region, key);
     }
 
+    // TODO: 다운로드 통합
     @Override
     public byte[] download(String keyOrUrl) throws IOException {
         if (keyOrUrl == null || keyOrUrl.isBlank()) {

@@ -70,7 +70,6 @@ public class AuthService {
         user.setEmail(data.email());
         user.setPassword(passwordEncoder.encode(data.password()));
         user.setNickname(data.nickname());
-        // TODO: Save fcmToken after adding a column.
         String profileImageKey = null;
         if (profileImage != null && !profileImage.isEmpty()) {
             String key = buildProfileKey(user.getUserId(), profileImage.getOriginalFilename());
@@ -87,12 +86,9 @@ public class AuthService {
         user.setUpdatedAt(now);
         userRepo.save(user);
 
-        String access = jwt.createAccessToken(user.getUserId(), user.getEmail(), user.getNickname());
-        String refresh = jwt.createRefreshToken(user.getUserId(), user.getEmail());
-        saveRefreshToken(user, refresh, deviceId, now);
         upsertDeviceToken(user.getUserId(), deviceId, platform, data.fcmToken());
 
-        return new LoginResult(access, refresh, toUserResponse(user));
+        return new LoginResult(null, null, toUserResponse(user));
     }
 
     public LoginResult login(String email, String password, String fcmToken, String deviceId, String platform) {

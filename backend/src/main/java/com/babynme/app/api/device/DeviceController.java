@@ -21,8 +21,8 @@ public class DeviceController {
     public ResponseEntity<Void> upsertFcmToken(@AuthenticationPrincipal(expression = "userId") UUID userId,
                                                @RequestHeader("X-Device-ID") UUID deviceId,
                                                @RequestHeader("X-OS-Type") String platform,
-                                               @RequestBody FcmTokenUpdateRequest request) {
-        deviceService.upsertFcmToken(userId, deviceId, platform, request.fcmToken());
+                                               @RequestBody FcmTokenUpdateRequest req) {
+        deviceService.upsertFcmToken(userId, deviceId, platform, req.fcmToken());
         return ResponseEntity.noContent().build();
     }
 

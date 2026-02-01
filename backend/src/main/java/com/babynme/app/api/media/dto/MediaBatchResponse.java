@@ -2,4 +2,7 @@ package com.babynme.app.api.media.dto;
 
 import java.util.List;
 
-public record MediaBatchResponse(List<MediaBatchItemResponse> results) {}
+public record MediaBatchResponse(int total,
+                                 int successCount,
+                                 int failCount,
+                                 List<MediaBatchItemResponse> results) {}

@@ -14,8 +14,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "media_files", schema = "public")
 @IdClass(MediaFileId.class)
-@Getter
-@Setter
+@Getter @Setter
 public class MediaFileEntity {
     @Id
     @Column(name = "media_id", nullable = false)

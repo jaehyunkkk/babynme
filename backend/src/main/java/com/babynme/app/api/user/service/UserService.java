@@ -94,6 +94,7 @@ public class UserService {
         user.setPassword(passwordEncoder.encode(req.newPassword()));
         OffsetDateTime now = OffsetDateTime.now();
         user.setUpdatedAt(now);
+        // TODO: access token 무효화
         refreshTokenRepository.revokeAllByUserId(userId, now);
     }
 
