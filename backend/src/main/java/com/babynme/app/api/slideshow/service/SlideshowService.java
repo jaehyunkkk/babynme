@@ -15,6 +15,7 @@ import com.babynme.app.domain.cluster.repository.ClusterRepository;
 import com.babynme.app.domain.cluster.repository.ClusterMemberRepository;
 import com.babynme.app.domain.cluster.entity.GroupActiveRunEntity;
 import com.babynme.app.domain.cluster.entity.ClusterEntity;
+import com.babynme.app.domain.keyword.repository.KeywordRepository;
 import org.springframework.transaction.support.TransactionSynchronizationAdapter;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.data.domain.Sort;
@@ -52,6 +53,7 @@ public class SlideshowService {
     private final com.babynme.app.domain.cluster.repository.GroupActiveRunRepository groupActiveRunRepository;
     private final com.babynme.app.domain.cluster.repository.ClusterRepository clusterRepository;
     private final com.babynme.app.domain.cluster.repository.ClusterMemberRepository clusterMemberRepository;
+    private final com.babynme.app.domain.keyword.repository.KeywordRepository keywordRepository;
 
     public SlideshowService(SlideshowRepository slideshowRepository,
                             SlideshowItemRepository slideshowItemRepository,
@@ -61,7 +63,8 @@ public class SlideshowService {
                             AsyncSlideshowProcessor asyncSlideshowProcessor,
                             com.babynme.app.domain.cluster.repository.GroupActiveRunRepository groupActiveRunRepository,
                             com.babynme.app.domain.cluster.repository.ClusterRepository clusterRepository,
-                            com.babynme.app.domain.cluster.repository.ClusterMemberRepository clusterMemberRepository) {
+                            com.babynme.app.domain.cluster.repository.ClusterMemberRepository clusterMemberRepository,
+                            com.babynme.app.domain.keyword.repository.KeywordRepository keywordRepository) {
         this.slideshowRepository = slideshowRepository;
         this.slideshowItemRepository = slideshowItemRepository;
         this.mediaItemRepository = mediaItemRepository;
@@ -71,6 +74,7 @@ public class SlideshowService {
         this.groupActiveRunRepository = groupActiveRunRepository;
         this.clusterRepository = clusterRepository;
         this.clusterMemberRepository = clusterMemberRepository;
+        this.keywordRepository = keywordRepository;
     }
 
     public SlideshowResponse createSlideshow(UUID groupId, UUID userId, SlideshowCreateRequest request) {
@@ -158,6 +162,7 @@ public class SlideshowService {
 
         String resultUrl = null;
         String resultThumbUrl = null;
+        String keywordValue = null;
         
         if (entity.getResultUrl() != null) {
              resultUrl = storageService.presignGetUrl(entity.getResultUrl(), Duration.ofMinutes(15));
@@ -165,12 +170,18 @@ public class SlideshowService {
         if (entity.getResultThumbUrl() != null) {
              resultThumbUrl = storageService.presignGetUrl(entity.getResultThumbUrl(), Duration.ofMinutes(15));
         }
+        if ("KEYWORD".equalsIgnoreCase(entity.getProjectType()) && entity.getKeywordId() != null) {
+            keywordValue = keywordRepository.findById(entity.getKeywordId())
+                                .map(keywordEntity -> keywordEntity.getValue())
+                                .orElse(null);
+        }
 
         return new SlideshowDetailResponse(
                 entity.getProjectType(),
                 entity.getStartDate(),
                 entity.getEndDate(),
                 entity.getKeywordId(),
+                keywordValue,
                 resultThumbUrl,
                 resultUrl,
                 entity.getMediaCount()

@@ -8,6 +8,7 @@ public record SlideshowDetailResponse(
     LocalDate startDate,
     LocalDate endDate,
     UUID keywordId,
+    String keywordValue,
     String resultThumbUrl,
     String resultUrl,
     Integer mediaCount
