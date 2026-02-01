@@ -5,10 +5,16 @@ import java.util.UUID;
 
 public record MediaDetailResponse(
         UUID mediaId,
+        UUID groupId,
+        MediaUserSummary uploadedBy,
         String mediaType,
-        String caption,
-        OffsetDateTime takenAt,
         String storageUrl,
         String thumbUrl,
-        MediaUserSummary uploadedBy
+        OffsetDateTime takenAt,
+        String cameraFacing,
+        Short orientation,
+        Integer durationMs,
+        String caption,
+        OffsetDateTime createdAt,
+        OffsetDateTime updatedAt
 ) {}

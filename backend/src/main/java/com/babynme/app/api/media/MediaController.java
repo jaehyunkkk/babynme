@@ -3,10 +3,10 @@ package com.babynme.app.api.media;
 import com.babynme.app.api.media.dto.MediaAlbumResponse;
 import com.babynme.app.api.media.dto.MediaBatchResponse;
 import com.babynme.app.api.media.dto.MediaCaptionRequest;
-import com.babynme.app.api.media.dto.MediaCaptionResponse;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.service.MediaService;
 import com.babynme.app.config.security.CustomUserPrincipal;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -60,11 +61,11 @@ public class MediaController {
     }
 
     @PutMapping("/groups/{groupId}/media/{mediaId}/caption")
-    public MediaCaptionResponse updateCaption(@PathVariable UUID groupId,
-                                              @PathVariable UUID mediaId,
-                                              @RequestBody MediaCaptionRequest req,
-                                              @AuthenticationPrincipal CustomUserPrincipal principal) {
-        return mediaService.updateCaption(groupId, principal.getUserId(), mediaId, req);
+    public void updateCaption(@PathVariable UUID groupId,
+                              @PathVariable UUID mediaId,
+                              @RequestBody MediaCaptionRequest req,
+                              @AuthenticationPrincipal CustomUserPrincipal principal) {
+        mediaService.updateCaption(groupId, principal.getUserId(), mediaId, req);
     }
 
     @DeleteMapping("/groups/{groupId}/media/{mediaId}")

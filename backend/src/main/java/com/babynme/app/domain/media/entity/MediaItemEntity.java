@@ -12,8 +12,7 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "media_items", schema = "public")
-@Getter
-@Setter
+@Getter @Setter
 public class MediaItemEntity {
     @Id
     @Column(name = "media_id", nullable = false)
@@ -45,6 +44,9 @@ public class MediaItemEntity {
 
     @Column(name = "orientation")
     private Short orientation;
+
+    @Column(name = "duration_ms")
+    private Integer durationMs;
 
     @Column(name = "created_at")
     private OffsetDateTime createdAt;

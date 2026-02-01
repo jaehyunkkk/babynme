@@ -180,6 +180,7 @@ public class CollectionQueryService {
             String rearThumbKey = sides != null && sides.rearThumbKey != null ? sides.rearThumbKey : item.getThumbUrl();
             String frontKey = sides != null ? sides.frontKey : null;
             String frontThumbKey = sides != null ? sides.frontThumbKey : null;
+            Short orientation = item.getOrientation() != null ? item.getOrientation() : (short) -1;
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
                     item.getGroupId(),
@@ -191,7 +192,7 @@ public class CollectionQueryService {
                     storageService.presignGetUrl(frontKey, MEDIA_URL_TTL),
                     item.getTakenAt(),
                     item.getCameraFacing(),
-                    item.getOrientation(),
+                    orientation,
                     item.getCaption(),
                     item.getCreatedAt(),
                     item.getUpdatedAt()

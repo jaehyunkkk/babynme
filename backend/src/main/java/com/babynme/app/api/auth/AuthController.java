@@ -58,6 +58,7 @@ public class AuthController {
             @RequestBody RefreshRequest req,
             @RequestHeader(value = "X-Device-ID", required = false) String deviceId
     ) {
+        // TODO: refresh 요청 형식 확인
         var result = authService.refresh(req.refreshToken(), deviceId);
         return ResponseEntity.ok(new TokenResponse(
                 result.accessToken(),

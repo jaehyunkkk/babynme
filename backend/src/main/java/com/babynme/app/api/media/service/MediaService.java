@@ -10,7 +10,6 @@ import com.babynme.app.api.media.dto.MediaBatchItemRequest;
 import com.babynme.app.api.media.dto.MediaBatchItemResponse;
 import com.babynme.app.api.media.dto.MediaBatchResponse;
 import com.babynme.app.api.media.dto.MediaCaptionRequest;
-import com.babynme.app.api.media.dto.MediaCaptionResponse;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.media.event.FaceRecognitionNeededEvent;
@@ -117,7 +116,18 @@ public class MediaService {
             results.add(result);
         }
 
-        MediaBatchResponse response = new MediaBatchResponse(results);
+        int total = results.size();
+        int successCount = 0;
+        int failCount = 0;
+        for (MediaBatchItemResponse item : results) {
+            if ("SUCCESS".equals(item.status())) {
+                successCount++;
+            } else if ("FAILED".equals(item.status())) {
+                failCount++;
+            }
+        }
+
+        MediaBatchResponse response = new MediaBatchResponse(total, successCount, failCount, results);
         saveIdempotency(userId, groupId, idempotencyKey, response, now);
         return response;
     }
@@ -180,6 +190,7 @@ public class MediaService {
             String rearThumbKey = sides != null && sides.rearThumbKey != null ? sides.rearThumbKey : item.getThumbUrl();
             String frontKey = sides != null ? sides.frontKey : null;
             String frontThumbKey = sides != null ? sides.frontThumbKey : null;
+            Short orientation = item.getOrientation() != null ? item.getOrientation() : (short) -1;
             items.add(new MediaAlbumItemResponse(
                     item.getMediaId(),
                     item.getGroupId(),
@@ -191,7 +202,7 @@ public class MediaService {
                     storageService.presignGetUrl(frontKey, MEDIA_URL_TTL),
                     item.getTakenAt(),
                     item.getCameraFacing(),
-                    item.getOrientation(),
+                    orientation,
                     item.getCaption(),
                     item.getCreatedAt(),
                     item.getUpdatedAt()
@@ -258,16 +269,22 @@ public class MediaService {
 
         return new MediaDetailResponse(
                 item.getMediaId(),
+                item.getGroupId(),
+                uploadedBy,
                 item.getMediaType(),
-                item.getCaption(),
-                item.getTakenAt(),
                 storageService.presignGetUrl(item.getStorageUrl(), MEDIA_URL_TTL),
                 storageService.presignGetUrl(item.getThumbUrl(), MEDIA_URL_TTL),
-                uploadedBy
+                item.getTakenAt(),
+                item.getCameraFacing(),
+                item.getOrientation(),
+                item.getDurationMs(),
+                item.getCaption(),
+                item.getCreatedAt(),
+                item.getUpdatedAt()
         );
     }
 
-    public MediaCaptionResponse updateCaption(UUID groupId, UUID userId, UUID mediaId, MediaCaptionRequest req) {
+    public void updateCaption(UUID groupId, UUID userId, UUID mediaId, MediaCaptionRequest req) {
         groupAccessService.ensureWriteMember(groupId, userId);
 
         MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
@@ -275,7 +292,6 @@ public class MediaService {
         item.setCaption(req.caption());
         item.setUpdatedAt(OffsetDateTime.now());
         aiEnqueueService.enqueueCaptionAnalysis(groupId, mediaId, req.caption());
-        return new MediaCaptionResponse(mediaId, item.getCaption());
     }
 
     public void deleteMedia(UUID groupId, UUID userId, UUID mediaId) {
@@ -307,12 +323,15 @@ public class MediaService {
         MultipartFile rearFile = rearRequested ? fileMap.get(rearKey) : null;
 
         if (!frontRequested && !rearRequested) {
-            return new MediaBatchItemResponse(null, "FAILED",
+            return new MediaBatchItemResponse(
+                    item.clientMediaKey(),
+                    "FAILED",
+                    null,
+                    null,
                     new MediaBatchFilesResponse(
                             new MediaBatchFileResponse("SKIPPED", null, null),
                             new MediaBatchFileResponse("SKIPPED", null, null)
-                    ),
-                    null
+                    )
             );
         }
 
@@ -337,6 +356,8 @@ public class MediaService {
             mediaItem.setMediaType(mediaType);
             mediaItem.setCaption(item.caption());
             mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);
+            mediaItem.setCameraFacing(resolveCameraFacing(item.cameraFacing(), rearRequested));
+            mediaItem.setOrientation(item.orientation());
             mediaItem.setCreatedAt(now);
             mediaItem.setUpdatedAt(now);
 
@@ -376,10 +397,11 @@ public class MediaService {
         );
 
         return new MediaBatchItemResponse(
-                mediaId,
+                item.clientMediaKey(),
                 itemStatus,
-                new MediaBatchFilesResponse(frontResponse, rearResponse),
-                coverThumbUrl
+                mediaId,
+                coverThumbUrl,
+                new MediaBatchFilesResponse(frontResponse, rearResponse)
         );
     }
 
@@ -440,7 +462,11 @@ public class MediaService {
             throw new ResponseStatusException(BAD_REQUEST, "items is required");
         }
         try {
-            return objectMapper.readValue(itemsJson, new TypeReference<List<MediaBatchItemRequest>>() {});
+            if (itemsJson.trim().startsWith("[")) {
+                return objectMapper.readValue(itemsJson, new TypeReference<List<MediaBatchItemRequest>>() {});
+            }
+            MediaBatchRequest wrapper = objectMapper.readValue(itemsJson, MediaBatchRequest.class);
+            return wrapper.items() != null ? wrapper.items() : List.of();
         } catch (JsonProcessingException e) {
             throw new ResponseStatusException(BAD_REQUEST, "items parse failed");
         }
@@ -509,6 +535,13 @@ public class MediaService {
         return "groups/" + groupId + "/media/" + mediaId + "/" + side + "/" + UUID.randomUUID() + extension;
     }
 
+    private static String resolveCameraFacing(String value, boolean rearRequested) {
+        if (value != null && !value.isBlank()) {
+            return value.toUpperCase();
+        }
+        return rearRequested ? "DUAL" : "UNKNOWN";
+    }
+
     private static String fileExtension(String originalFilename) {
         if (originalFilename == null) {
             return ".bin";
@@ -546,4 +579,6 @@ public class MediaService {
     private record UploadOutcome(String status, String key, String thumbKey) {}
 
     private record Cursor(OffsetDateTime takenAt, UUID mediaId) {}
+
+    private record MediaBatchRequest(List<MediaBatchItemRequest> items) {}
 }
