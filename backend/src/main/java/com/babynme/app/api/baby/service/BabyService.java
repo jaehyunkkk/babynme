@@ -158,7 +158,7 @@ public class BabyService {
     }
 
     @Transactional
-    public void updateBaby(UUID groupId, UUID babyId, BabyUpdateRequest request, MultipartFile image, UUID userId) {
+    public BabyResponse updateBaby(UUID groupId, UUID babyId, BabyUpdateRequest request, MultipartFile image, UUID userId) {
         groupAccessService.ensureWriteMember(groupId, userId);
         BabyEntity baby = babyRepository.findById(babyId)
                 .orElseThrow(() -> new EntityNotFoundException("Baby not found with id: " + babyId));
@@ -193,6 +193,8 @@ public class BabyService {
             }
             throw e;
         }
+
+        return BabyResponse.from(baby);
     }
 
     @Transactional
