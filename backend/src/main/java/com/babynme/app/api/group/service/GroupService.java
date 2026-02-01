@@ -8,6 +8,9 @@ import com.babynme.app.domain.group.repository.GroupMemberRepository;
 import com.babynme.app.domain.group.repository.GroupRepository;
 import com.babynme.app.domain.user.entity.UserEntity;
 import com.babynme.app.domain.user.repository.UserRepository;
+import com.babynme.app.exception.CommonErrorCode;
+import com.babynme.app.exception.CustomException;
+import com.babynme.app.exception.domain.GroupErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.springframework.stereotype.Service;
@@ -31,7 +34,7 @@ public class GroupService {
     @Transactional
     public GroupResponse createGroup(GroupCreateRequest request, UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
-                ()->new IllegalArgumentException("User not found")
+                ()->new CustomException(CommonErrorCode.USER_NOT_FOUND)
         );
 
         if (groupMemberRepository.findByUserUserId(userId).isPresent()) {
@@ -60,11 +63,11 @@ public class GroupService {
     @Transactional(readOnly = true)
     public GroupResponse getMyGroup(UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
-                ()->new IllegalArgumentException("User not found")
+                ()->new CustomException(CommonErrorCode.USER_NOT_FOUND)
         );
 
         GroupMemberEntity groupMember = groupMemberRepository.findByUserUserId(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not joined group")
+                () -> new CustomException(GroupErrorCode.GROUP_NOT_FOUND)
         );
 
         return GroupResponse.of(groupMember);
@@ -164,7 +167,7 @@ public class GroupService {
 
     public GroupResponse joinGroup(String inviteCode, GroupJoinRequest request, UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
-                ()->new IllegalArgumentException("User not found")
+                ()->new CustomException(CommonErrorCode.USER_NOT_FOUND)
         );
 
         if(groupMemberRepository.existsByUserUserId(userId))
