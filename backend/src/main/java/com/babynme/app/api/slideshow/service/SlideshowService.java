@@ -119,6 +119,9 @@ public class SlideshowService {
         entity.setProjectType(request.projectType());
         entity.setStartDate(request.startDate());
         entity.setEndDate(request.endDate());
+        if ("KEYWORD".equalsIgnoreCase(request.projectType())) {
+            entity.setKeywordId(request.keywordId());
+        }
         entity.setStatus("QUEUED");
         entity.setMediaCount(mediaItems.size());
         entity.setCreatedAt(OffsetDateTime.now());
@@ -164,9 +167,13 @@ public class SlideshowService {
         }
 
         return new SlideshowDetailResponse(
-                entity.getMediaCount(),
+                entity.getProjectType(),
+                entity.getStartDate(),
+                entity.getEndDate(),
+                entity.getKeywordId(),
+                resultThumbUrl,
                 resultUrl,
-                resultThumbUrl
+                entity.getMediaCount()
         );
     }
 

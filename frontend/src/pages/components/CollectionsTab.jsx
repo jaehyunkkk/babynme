@@ -24,7 +24,7 @@ const CollectionsTab = ({
               <Form.Label>타입</Form.Label>
               <Form.Select value={collectionType} onChange={(e) => setCollectionType(e.target.value)}>
                 <option value="TAG">TAG</option>
-                <option value="TIME">TIME</option>
+                <option value="PERIOD">PERIOD</option>
                 <option value="PLACE">PLACE</option>
               </Form.Select>
             </Col>
