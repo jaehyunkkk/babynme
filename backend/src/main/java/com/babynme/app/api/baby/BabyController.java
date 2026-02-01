@@ -46,13 +46,12 @@ public class BabyController {
     }
 
     @PutMapping(value = "/{babyId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<Void> updateBaby(@PathVariable UUID groupId,
+    public ResponseEntity<BabyResponse> updateBaby(@PathVariable UUID groupId,
                                            @PathVariable UUID babyId,
                                            @RequestPart("data") @Valid BabyUpdateRequest request,
                                            @RequestPart(value = "baby_picture", required = false) MultipartFile image,
                                            @AuthenticationPrincipal(expression = "userId") UUID userId) {
-        babyService.updateBaby(groupId, babyId, request, image, userId);
-        return ResponseEntity.ok().build();
+        return ResponseEntity.ok(babyService.updateBaby(groupId, babyId, request, image, userId));
     }
 
     @DeleteMapping("/{babyId}")
