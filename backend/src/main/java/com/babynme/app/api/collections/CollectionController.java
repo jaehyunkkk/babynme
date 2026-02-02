@@ -2,11 +2,15 @@ package com.babynme.app.api.collections;
 
 import com.babynme.app.api.collections.dto.CollectionMediaResponse;
 import com.babynme.app.api.collections.dto.CollectionsResponse;
+import com.babynme.app.api.collections.service.ClusteringBatchService;
 import com.babynme.app.api.collections.service.CollectionQueryService;
 import com.babynme.app.config.security.CustomUserPrincipal;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,11 +19,15 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/groups/{groupId}")
+@RequiredArgsConstructor
 public class CollectionController {
     private final CollectionQueryService collectionQueryService;
+    private final ClusteringBatchService clusteringBatchService;
 
-    public CollectionController(CollectionQueryService collectionQueryService) {
-        this.collectionQueryService = collectionQueryService;
+    @PostMapping("/collections/clustering:run")
+    public ResponseEntity<Void> runClustering(@PathVariable UUID groupId) {
+        clusteringBatchService.runClusteringForGroup(groupId);
+        return ResponseEntity.ok().build();
     }
 
     @GetMapping("/collections")

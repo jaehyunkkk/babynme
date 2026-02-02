@@ -39,4 +39,9 @@ public class DummyAiKeywordClient implements AiKeywordClient {
         }
         return results;
     }
+
+    @Override
+    public String categorizeKeyword(String keyword) {
+        return "미분류";
+    }
 }

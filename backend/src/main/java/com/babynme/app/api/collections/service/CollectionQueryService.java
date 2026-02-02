@@ -109,9 +109,15 @@ public class CollectionQueryService {
             if (keyword == null) {
                 continue;
             }
+            UUID responseCategoryId = null;
+            String responseCategoryValue = null;
+            if (cluster.getCategory() != null) {
+                responseCategoryId = cluster.getCategory().getCategoryId();
+                responseCategoryValue = cluster.getCategory().getName();
+            }
             responses.add(new CollectionKeywordResponse(
-                    null,
-                    null,
+                    responseCategoryId,
+                    responseCategoryValue,
                     keyword.getKeywordId(),
                     keyword.getValue(),
                     cluster.getSizeCount() == null ? 0 : cluster.getSizeCount()

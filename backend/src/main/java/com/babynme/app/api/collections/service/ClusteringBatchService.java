@@ -1,5 +1,7 @@
 package com.babynme.app.api.collections.service;
 
+import com.babynme.app.domain.category.entity.CategoryEntity;
+import com.babynme.app.domain.category.repository.CategoryRepository;
 import com.babynme.app.domain.cluster.entity.ClusterEntity;
 import com.babynme.app.domain.cluster.entity.ClusterMemberEntity;
 import com.babynme.app.domain.cluster.entity.ClusteringRunEntity;
@@ -15,11 +17,12 @@ import com.babynme.app.domain.keyword.entity.KeywordEntity;
 import com.babynme.app.domain.keyword.repository.KeywordEmbeddingJdbcRepository;
 import com.babynme.app.domain.keyword.repository.KeywordRepository;
 import com.babynme.app.domain.keyword.repository.MediaKeywordRepository;
+import com.babynme.app.infra.ai.AiKeywordClient;
 import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.HDBSCANLinearMemory;
 import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.PointerDensityHierarchyRepresentationResult;
 import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.extraction.HDBSCANHierarchyExtraction;
-import de.lmu.ifi.dbs.elki.data.DoubleVector;
 import de.lmu.ifi.dbs.elki.data.Clustering;
+import de.lmu.ifi.dbs.elki.data.DoubleVector;
 import de.lmu.ifi.dbs.elki.data.model.DendrogramModel;
 import de.lmu.ifi.dbs.elki.data.type.TypeUtil;
 import de.lmu.ifi.dbs.elki.database.Database;
@@ -36,10 +39,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 @Service
 public class ClusteringBatchService {
@@ -57,6 +57,8 @@ public class ClusteringBatchService {
     private final ClusterRepository clusterRepository;
     private final ClusterMemberRepository clusterMemberRepository;
     private final GroupActiveRunRepository groupActiveRunRepository;
+    private final AiKeywordClient aiKeywordClient;
+    private final CategoryRepository categoryRepository;
 
     public ClusteringBatchService(GroupRepository groupRepository,
                                   EmbeddingModelRepository embeddingModelRepository,
@@ -66,7 +68,9 @@ public class ClusteringBatchService {
                                   ClusteringRunRepository clusteringRunRepository,
                                   ClusterRepository clusterRepository,
                                   ClusterMemberRepository clusterMemberRepository,
-                                  GroupActiveRunRepository groupActiveRunRepository) {
+                                  GroupActiveRunRepository groupActiveRunRepository,
+                                  AiKeywordClient aiKeywordClient,
+                                  CategoryRepository categoryRepository) {
         this.groupRepository = groupRepository;
         this.embeddingModelRepository = embeddingModelRepository;
         this.keywordEmbeddingJdbcRepository = keywordEmbeddingJdbcRepository;
@@ -76,6 +80,8 @@ public class ClusteringBatchService {
         this.clusterRepository = clusterRepository;
         this.clusterMemberRepository = clusterMemberRepository;
         this.groupActiveRunRepository = groupActiveRunRepository;
+        this.aiKeywordClient = aiKeywordClient;
+        this.categoryRepository = categoryRepository;
     }
 
     @Transactional
@@ -90,6 +96,18 @@ public class ClusteringBatchService {
             }
         });
         log.info("Clustering batch end.");
+    }
+
+    @Transactional
+    public void runClusteringForGroup(UUID groupId) {
+        log.info("On-demand clustering requested for groupId={}", groupId);
+        try {
+            clusterGroup(groupId);
+            log.info("On-demand clustering completed for groupId={}", groupId);
+        } catch (Exception e) {
+            log.warn("On-demand clustering failed for groupId={}", groupId, e);
+            throw new RuntimeException("Clustering failed", e);
+        }
     }
 
     private void clusterGroup(UUID groupId) {
@@ -168,6 +186,40 @@ public class ClusteringBatchService {
             cluster.setSizeCount((int) score);
             cluster.setCreatedAt(now);
             cluster.setUpdatedAt(now);
+
+            CategoryEntity categoryToSet = null;
+            if (canonicalTagId != null) {
+                log.info("Categorizing clusterId={} with canonicalTagId={}", cluster.getClusterId(), canonicalTagId);
+                Optional<KeywordEntity> keywordOpt = keywordRepository.findById(canonicalTagId);
+                if (keywordOpt.isPresent()) {
+                    KeywordEntity keywordEntity = keywordOpt.get();
+                    log.info("Found keywordEntity id={} value={}", keywordEntity.getKeywordId(), keywordEntity.getValue());
+                    String categoryName = aiKeywordClient.categorizeKeyword(keywordEntity.getValue());
+                    log.info("AI returned categoryName='{}' for keyword='{}'", categoryName, keywordEntity.getValue());
+
+                    Optional<CategoryEntity> categoryOpt = categoryRepository.findByName(categoryName);
+                    if (categoryOpt.isPresent()) {
+                        categoryToSet = categoryOpt.get();
+                    } else {
+                        log.warn("Category '{}' not found in database. Defaulting to '미분류'.", categoryName);
+                        categoryToSet = categoryRepository.findByName("미분류").orElse(null);
+                    }
+                } else {
+                    log.warn("KeywordEntity not found for canonicalTagId={}. Cannot categorize clusterId={}.", canonicalTagId, cluster.getClusterId());
+                    categoryToSet = categoryRepository.findByName("미분류").orElse(null);
+                }
+            } else {
+                log.warn("canonicalTagId is null for clusterId={}. Setting category to '미분류'.", cluster.getClusterId());
+                categoryToSet = categoryRepository.findByName("미분류").orElse(null);
+            }
+
+            if (categoryToSet != null) {
+                log.info("Setting category id={} name='{}' for clusterId={}", categoryToSet.getCategoryId(), categoryToSet.getName(), cluster.getClusterId());
+            } else {
+                log.warn("Category could not be determined. Category will be null for clusterId={}", cluster.getClusterId());
+            }
+            cluster.setCategory(categoryToSet);
+
             clusterEntities.add(cluster);
 
             for (MemberScore member : bucket.members) {
@@ -307,3 +359,4 @@ public class ClusteringBatchService {
 
     private record MemberScore(UUID keywordId, double similarity) {}
 }
+

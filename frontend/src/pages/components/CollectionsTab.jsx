@@ -47,9 +47,12 @@ const CollectionsTab = ({
               <ul className="list-unstyled mb-0">
                 {collections.map((keyword) => (
                   <li key={keyword.keywordId} className="d-flex justify-content-between align-items-center py-2 border-bottom">
-                    <Button variant="link" className="p-0" onClick={() => fetchCollectionMedia(keyword)}>
-                      {keyword.keywordValue}
-                    </Button>
+                    <div>
+                      <Button variant="link" className="p-0 me-2" onClick={() => fetchCollectionMedia(keyword)}>
+                        {keyword.keywordValue}
+                      </Button>
+                      {keyword.categoryValue && <Badge bg="info">{keyword.categoryValue}</Badge>}
+                    </div>
                     <Badge bg="secondary">{keyword.collectionSize}</Badge>
                   </li>
                 ))}
