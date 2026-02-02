@@ -14,7 +14,7 @@ public class GroupResponse {
     private UUID groupId;
     private String groupName;
     private GroupMemberEntity.GroupRole role;
-    private GroupMemberEntity.GroupRelation relation;
+    private String relation;
 
     public static GroupResponse of(GroupMemberEntity groupMember) {
         return new GroupResponse(

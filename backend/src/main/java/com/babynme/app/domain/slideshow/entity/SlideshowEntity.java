@@ -35,6 +35,9 @@ public class SlideshowEntity {
     @Column(name = "end_date")
     private LocalDate endDate;
 
+    @Column(name = "keyword_id")
+    private UUID keywordId;
+
     @Column(name = "status", nullable = false)
     private String status;
 

@@ -13,6 +13,7 @@ import java.util.UUID;
 public interface ClusterRepository extends JpaRepository<ClusterEntity, UUID> {
     @Query("""
         select c from ClusterEntity c
+        left join fetch c.category
         where c.runId = :runId
           and c.sizeCount >= :minSize
         order by c.sizeCount desc

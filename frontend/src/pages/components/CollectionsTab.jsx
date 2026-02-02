@@ -24,7 +24,7 @@ const CollectionsTab = ({
               <Form.Label>타입</Form.Label>
               <Form.Select value={collectionType} onChange={(e) => setCollectionType(e.target.value)}>
                 <option value="TAG">TAG</option>
-                <option value="TIME">TIME</option>
+                <option value="PERIOD">PERIOD</option>
                 <option value="PLACE">PLACE</option>
               </Form.Select>
             </Col>
@@ -47,9 +47,12 @@ const CollectionsTab = ({
               <ul className="list-unstyled mb-0">
                 {collections.map((keyword) => (
                   <li key={keyword.keywordId} className="d-flex justify-content-between align-items-center py-2 border-bottom">
-                    <Button variant="link" className="p-0" onClick={() => fetchCollectionMedia(keyword)}>
-                      {keyword.keywordValue}
-                    </Button>
+                    <div>
+                      <Button variant="link" className="p-0 me-2" onClick={() => fetchCollectionMedia(keyword)}>
+                        {keyword.keywordValue}
+                      </Button>
+                      {keyword.categoryValue && <Badge bg="info">{keyword.categoryValue}</Badge>}
+                    </div>
                     <Badge bg="secondary">{keyword.collectionSize}</Badge>
                   </li>
                 ))}

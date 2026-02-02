@@ -8,6 +8,9 @@ import com.babynme.app.domain.group.repository.GroupMemberRepository;
 import com.babynme.app.domain.group.repository.GroupRepository;
 import com.babynme.app.domain.user.entity.UserEntity;
 import com.babynme.app.domain.user.repository.UserRepository;
+import com.babynme.app.exception.CommonErrorCode;
+import com.babynme.app.exception.CustomException;
+import com.babynme.app.exception.domain.GroupErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.RandomStringUtils;
 import org.springframework.stereotype.Service;
@@ -31,11 +34,11 @@ public class GroupService {
     @Transactional
     public GroupResponse createGroup(GroupCreateRequest request, UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
-                ()->new IllegalArgumentException("User not found")
+                ()->new CustomException(CommonErrorCode.USER_NOT_FOUND)
         );
 
         if (groupMemberRepository.findByUserUserId(userId).isPresent()) {
-            throw new IllegalArgumentException("User already joined group");
+            throw new CustomException(GroupErrorCode.ALREADY_JOINED_GROUP);
         }
 
         GroupEntity group = new GroupEntity();
@@ -60,11 +63,11 @@ public class GroupService {
     @Transactional(readOnly = true)
     public GroupResponse getMyGroup(UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
-                ()->new IllegalArgumentException("User not found")
+                ()->new CustomException(CommonErrorCode.USER_NOT_FOUND)
         );
 
         GroupMemberEntity groupMember = groupMemberRepository.findByUserUserId(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not joined group")
+                () -> new CustomException(GroupErrorCode.USER_NOT_FOUND_IN_GROUP)
         );
 
         return GroupResponse.of(groupMember);
@@ -73,12 +76,12 @@ public class GroupService {
     @Transactional
     public void updateGroup(UUID groupId, GroupCreateRequest request, UUID userId) {
         GroupMemberEntity groupMember = groupMemberRepository.findByUserUserId(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not joined group")
+                () -> new CustomException(GroupErrorCode.USER_NOT_FOUND_IN_GROUP)
         );
 
         GroupEntity group = groupMember.getGroup();
         if (!group.getGroupId().equals(groupId))
-            throw new IllegalArgumentException("Invalid group id");
+            throw new CustomException(GroupErrorCode.GROUP_NOT_FOUND);
         ensureOwner(groupMember);
 
         group.setGroupName(request.getGroupName());
@@ -88,13 +91,15 @@ public class GroupService {
     public List<GroupMemberResponse> getGroupMembers(UUID groupId, UUID userId) {
         groupAccessService.ensureMember(groupId, userId);
 
+        // 가입된 그룹 없음
         GroupMemberEntity groupMember = groupMemberRepository.findByUserUserId(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not joined group")
+                () -> new CustomException(GroupErrorCode.USER_NOT_FOUND_IN_GROUP)
         );
 
+        //groupId에 해당하는 그룹이 없음
         GroupEntity group = groupMember.getGroup();
         if (!group.getGroupId().equals(groupId))
-            throw new IllegalArgumentException("Invalid group id");
+            throw new CustomException(GroupErrorCode.GROUP_NOT_FOUND);
 
         List<GroupMemberEntity> members = groupMemberRepository.findAllByGroupIdWithUser(groupId);
 
@@ -111,12 +116,12 @@ public class GroupService {
     @Transactional(readOnly = true)
     public InviteCodeResponse getInviteCodes(UUID groupId, UUID userId) {
         GroupMemberEntity groupMember = groupMemberRepository.findByUserUserId(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not joined group")
+                () -> new CustomException(GroupErrorCode.USER_NOT_FOUND_IN_GROUP)
         );
 
         GroupEntity group = groupMember.getGroup();
         if (!group.getGroupId().equals(groupId))
-            throw new IllegalArgumentException("Invalid group id");
+            throw new CustomException(GroupErrorCode.GROUP_NOT_FOUND);
         ensureOwner(groupMember);
 
         return new InviteCodeResponse(
@@ -128,12 +133,12 @@ public class GroupService {
     @Transactional
     public InviteCodeResponse refreshInviteCodes(UUID groupId, UUID userId) {
         GroupMemberEntity groupMember = groupMemberRepository.findByUserUserId(userId).orElseThrow(
-                () -> new IllegalArgumentException("User not joined group")
+                () -> new CustomException(GroupErrorCode.USER_NOT_FOUND_IN_GROUP)
         );
 
         GroupEntity group = groupMember.getGroup();
         if (!group.getGroupId().equals(groupId))
-            throw new IllegalArgumentException("Invalid group id");
+            throw new CustomException(GroupErrorCode.GROUP_NOT_FOUND);
         ensureOwner(groupMember);
 
         group.setInviteCodeMember(generateInviteCode());
@@ -149,7 +154,7 @@ public class GroupService {
 
     public GroupInfoResponse getGroupByInviteCode(String inviteCode) {
         GroupEntity group = groupRepository.findByAnyInviteCode(inviteCode)
-                .orElseThrow(() -> new IllegalArgumentException("Not a valid invite code"));
+                .orElseThrow(() -> new CustomException(GroupErrorCode.INVITE_CODE_NOT_FOUND));
 
         GroupMemberEntity.GroupRole assignedRole = inviteCode.equals(group.getInviteCodeMember())
                 ? GroupMemberEntity.GroupRole.MEMBER
@@ -164,14 +169,14 @@ public class GroupService {
 
     public GroupResponse joinGroup(String inviteCode, GroupJoinRequest request, UUID userId) {
         UserEntity user = userRepository.findById(userId).orElseThrow(
-                ()->new IllegalArgumentException("User not found")
+                ()->new CustomException(CommonErrorCode.USER_NOT_FOUND)
         );
 
         if(groupMemberRepository.existsByUserUserId(userId))
-                throw new IllegalArgumentException("User already joined group");
+                throw new CustomException(GroupErrorCode.ALREADY_JOINED_GROUP);
 
         GroupEntity group = groupRepository.findByAnyInviteCode(inviteCode)
-                .orElseThrow(() -> new IllegalArgumentException("Not a valid invite code"));
+                .orElseThrow(() -> new CustomException(GroupErrorCode.INVITE_CODE_NOT_FOUND));
 
         GroupMemberEntity.GroupRole role = inviteCode.equals(group.getInviteCodeMember())
                 ? GroupMemberEntity.GroupRole.MEMBER
@@ -197,9 +202,9 @@ public class GroupService {
     @Transactional
     public void leaveGroup(UUID groupId, UUID userId) {
         GroupMemberEntity member = groupMemberRepository.findByGroupGroupIdAndUserUserId(groupId, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Not a member of the group"));
+                .orElseThrow(() -> new CustomException(GroupErrorCode.USER_NOT_FOUND_IN_GROUP));
         if (member.getRole() == GroupMemberEntity.GroupRole.OWNER) {
-            throw new ResponseStatusException(FORBIDDEN, "Owner cannot leave the group");
+            throw new CustomException(GroupErrorCode.OWNER_CANNOT_LEAVE);
         }
 
         member.getGroup().getMembers().remove(member);
@@ -213,7 +218,7 @@ public class GroupService {
 
     private void ensureOwner(GroupMemberEntity member) {
         if (member.getRole() != GroupMemberEntity.GroupRole.OWNER) {
-            throw new ResponseStatusException(FORBIDDEN, "Owner access required");
+            throw new CustomException(GroupErrorCode.NOT_GROUP_OWNER);
         }
     }
 }

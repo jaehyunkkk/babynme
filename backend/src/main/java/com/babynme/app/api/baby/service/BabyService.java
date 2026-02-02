@@ -17,14 +17,16 @@ import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaFileRepository;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
 import com.babynme.app.domain.user.repository.UserRepository;
+import com.babynme.app.exception.CommonErrorCode;
+import com.babynme.app.exception.CustomException;
+import com.babynme.app.exception.domain.BabyErrorCode;
+import com.babynme.app.exception.domain.GroupErrorCode;
 import com.babynme.app.infra.storage.StorageService;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -37,8 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
-
-import static org.springframework.http.HttpStatus.BAD_REQUEST;
 
 @Service
 @RequiredArgsConstructor
@@ -60,14 +60,14 @@ public class BabyService {
     public BabyResponse createBaby(UUID groupId, BabyCreateRequest request, MultipartFile image, UUID userId) {
         groupAccessService.ensureWriteMember(groupId, userId);
         GroupEntity group = groupRepository.findById(groupId)
-                .orElseThrow(() -> new EntityNotFoundException("Group not found with id: " + groupId));
+                .orElseThrow(() -> new CustomException(GroupErrorCode.GROUP_NOT_FOUND));
 
         String fileUrl = null;
         if (image != null && !image.isEmpty()) {
             try {
                 fileUrl = storageService.upload(image);
             } catch (IOException e) {
-                throw new RuntimeException("Failed to upload image to S3", e);
+                throw new CustomException(CommonErrorCode.FILE_UPLOAD_FAILED);
             }
         }
 
@@ -103,10 +103,10 @@ public class BabyService {
         groupAccessService.ensureMember(groupId, userId);
 
         BabyEntity baby = babyRepository.findById(babyId)
-                .orElseThrow(() -> new EntityNotFoundException("Baby not found"));
-        
+                .orElseThrow(() -> new CustomException(BabyErrorCode.BABY_NOT_FOUND));
+
         if (!baby.getGroup().getGroupId().equals(groupId)) {
-            throw new IllegalArgumentException("Baby not in group");
+            throw new CustomException(BabyErrorCode.BABY_NOT_IN_GROUP);
         }
 
         OffsetDateTime cursorTakenAt = null;
@@ -158,13 +158,13 @@ public class BabyService {
     }
 
     @Transactional
-    public void updateBaby(UUID groupId, UUID babyId, BabyUpdateRequest request, MultipartFile image, UUID userId) {
+    public BabyResponse updateBaby(UUID groupId, UUID babyId, BabyUpdateRequest request, MultipartFile image, UUID userId) {
         groupAccessService.ensureWriteMember(groupId, userId);
         BabyEntity baby = babyRepository.findById(babyId)
-                .orElseThrow(() -> new EntityNotFoundException("Baby not found with id: " + babyId));
+                .orElseThrow(() -> new CustomException(BabyErrorCode.BABY_NOT_FOUND));
 
         if (!baby.getGroup().getGroupId().equals(groupId)) {
-            throw new IllegalArgumentException("Baby does not belong to the given group.");
+            throw new CustomException(BabyErrorCode.BABY_NOT_IN_GROUP);
         }
 
         String oldPictureUrl = baby.getPictureUrl();
@@ -176,7 +176,7 @@ public class BabyService {
                 newPictureUrl = storageService.upload(image);
                 newImageUploaded = true;
             } catch (IOException e) {
-                throw new RuntimeException("Failed to upload new image", e);
+                throw new CustomException(CommonErrorCode.FILE_UPLOAD_FAILED);
             }
         }
 
@@ -193,16 +193,18 @@ public class BabyService {
             }
             throw e;
         }
+
+        return BabyResponse.from(baby);
     }
 
     @Transactional
     public void deleteBaby(UUID groupId, UUID babyId, UUID userId) {
         groupAccessService.ensureWriteMember(groupId, userId);
         BabyEntity baby = babyRepository.findById(babyId)
-                .orElseThrow(() -> new EntityNotFoundException("Baby not found with id: " + babyId));
+                .orElseThrow(() -> new CustomException(BabyErrorCode.BABY_NOT_FOUND));
 
         if (!baby.getGroup().getGroupId().equals(groupId)) {
-            throw new IllegalArgumentException("Baby does not belong to the given group.");
+            throw new CustomException(BabyErrorCode.BABY_NOT_IN_GROUP);
         }
 
         String pictureUrl = baby.getPictureUrl();
@@ -223,7 +225,7 @@ public class BabyService {
                         storageService.presignGetUrl(user.getProfileImageUrl(), MEDIA_URL_TTL)
                 ))
                 .orElse(null);
-        
+
         String mediaType = item.getMediaType();
         String cameraFacing = "DUAL".equalsIgnoreCase(mediaType) ? "DUAL" : "BACK"; // Default
         String orientation = "1";
@@ -274,7 +276,7 @@ public class BabyService {
     private static Cursor parseCursor(String cursor) {
         String[] parts = cursor.split("_", 2);
         if (parts.length != 2) {
-            throw new ResponseStatusException(BAD_REQUEST, "Invalid cursor");
+            throw new CustomException(CommonErrorCode.INVALID_CURSOR_FORMAT);
         }
         try {
             LocalDateTime ts = LocalDateTime.parse(parts[0], CURSOR_FORMATTER);
@@ -282,7 +284,7 @@ public class BabyService {
             UUID mediaId = UUID.fromString(parts[1]);
             return new Cursor(takenAt, mediaId);
         } catch (Exception e) {
-            throw new ResponseStatusException(BAD_REQUEST, "Invalid cursor");
+            throw new CustomException(CommonErrorCode.INVALID_CURSOR_FORMAT);
         }
     }
 

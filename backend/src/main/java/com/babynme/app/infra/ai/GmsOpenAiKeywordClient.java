@@ -149,6 +149,69 @@ public class GmsOpenAiKeywordClient implements AiKeywordClient {
         return callAndParse(request);
     }
 
+    @Override
+    public String categorizeKeyword(String keyword) {
+        if (apiKey == null || apiKey.isBlank()) {
+            log.warn("GMS_KEY is not set. Skip keyword categorization.");
+            return "미분류";
+        }
+        if (keyword == null || keyword.isBlank()) {
+            return "미분류";
+        }
+
+        Map<String, Object> request = new HashMap<>();
+        request.put("model", "gpt-5-nano");
+        request.put("messages", List.of(
+                Map.of(
+                        "role", "developer",
+                        "content", "너는 키워드 분류기야. 오직 카테고리 이름 하나만 반환해."
+                ),
+                Map.of(
+                        "role", "user",
+                        "content",
+                        "다음 키워드가 어느 카테고리에 속하는지 알려주세요. "
+                                + "카테고리 종류: 물건, 음식, 기념, 여행, 인물. "
+                                + "키워드: \"" + keyword + "\". "
+                                + "오직 카테고리 이름 하나만 응답해주세요."
+                )
+        ));
+
+        return callAndParseString(request);
+    }
+
+    private String callAndParseString(Map<String, Object> request) {
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.setBearerAuth(apiKey);
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(request, headers);
+            ResponseEntity<String> response = restTemplate.postForEntity(
+                    baseUrl + "/chat/completions",
+                    entity,
+                    String.class
+            );
+
+            if (!response.getStatusCode().is2xxSuccessful()) {
+                log.warn("Keyword categorization API failed. status={}, body={}",
+                        response.getStatusCode().value(),
+                        truncateBody(response.getBody()));
+                return "미분류";
+            }
+            if (response.getBody() == null) {
+                return "미분류";
+            }
+            String content = extractMessageContent(response.getBody());
+            if (content == null || content.isBlank()) {
+                log.warn("Keyword categorization API returned empty content. body={}", truncateBody(response.getBody()));
+                return "미분류";
+            }
+            return stripCodeFence(content);
+        } catch (Exception e) {
+            log.warn("GMS OpenAI keyword categorization failed.", e);
+            return "미분류";
+        }
+    }
+
     private List<KeywordCandidate> callAndParse(Map<String, Object> request) {
         try {
             HttpHeaders headers = new HttpHeaders();

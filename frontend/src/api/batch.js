@@ -1,3 +1,3 @@
 import api from './axios';
 
-export const runTagClustering = () => api.post('/batch/clustering/tags');
+export const runTagClustering = (groupId) => api.post(`/groups/${groupId}/collections/clustering:run`);
