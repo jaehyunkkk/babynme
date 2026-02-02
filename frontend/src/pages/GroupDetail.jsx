@@ -136,7 +136,7 @@ const GroupDetail = () => {
     setAlert('');
     setIsClustering(true);
     try {
-      await runTagClustering();
+      await runTagClustering(groupId);
       setAlert('태그 클러스터링 배치 실행을 요청했습니다.');
     } catch (err) {
       setAlert('태그 클러스터링 배치 요청에 실패했습니다.');

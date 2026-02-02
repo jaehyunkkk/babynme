@@ -8,5 +8,7 @@ public interface AiKeywordClient {
 
     List<KeywordCandidate> extractCaptionKeywords(String caption);
 
+    String categorizeKeyword(String keyword);
+
     record KeywordCandidate(String value, double confidence) {}
 }
