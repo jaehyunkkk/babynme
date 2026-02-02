@@ -1,5 +1,6 @@
 package com.babynme.app.api.collections.service;
 
+import com.babynme.app.api.collections.event.ClusteringStatusChangedEvent;
 import com.babynme.app.domain.cluster.entity.ClusterEntity;
 import com.babynme.app.domain.cluster.entity.ClusterMemberEntity;
 import com.babynme.app.domain.cluster.entity.ClusteringRunEntity;
@@ -32,6 +33,7 @@ import de.lmu.ifi.dbs.elki.distance.distancefunction.CosineDistanceFunction;
 import de.lmu.ifi.dbs.elki.data.Cluster;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -57,6 +59,7 @@ public class ClusteringBatchService {
     private final ClusterRepository clusterRepository;
     private final ClusterMemberRepository clusterMemberRepository;
     private final GroupActiveRunRepository groupActiveRunRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ClusteringBatchService(GroupRepository groupRepository,
                                   EmbeddingModelRepository embeddingModelRepository,
@@ -66,7 +69,8 @@ public class ClusteringBatchService {
                                   ClusteringRunRepository clusteringRunRepository,
                                   ClusterRepository clusterRepository,
                                   ClusterMemberRepository clusterMemberRepository,
-                                  GroupActiveRunRepository groupActiveRunRepository) {
+                                  GroupActiveRunRepository groupActiveRunRepository,
+                                  ApplicationEventPublisher eventPublisher) {
         this.groupRepository = groupRepository;
         this.embeddingModelRepository = embeddingModelRepository;
         this.keywordEmbeddingJdbcRepository = keywordEmbeddingJdbcRepository;
@@ -76,6 +80,7 @@ public class ClusteringBatchService {
         this.clusterRepository = clusterRepository;
         this.clusterMemberRepository = clusterMemberRepository;
         this.groupActiveRunRepository = groupActiveRunRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -87,6 +92,10 @@ public class ClusteringBatchService {
                 clusterGroup(group.getGroupId());
             } catch (Exception e) {
                 log.warn("Clustering failed for groupId={}", group.getGroupId(), e);
+                eventPublisher.publishEvent(new ClusteringStatusChangedEvent(
+                        group.getGroupId(),
+                        "CLUSTERING_FAILED"
+                ));
             }
         });
         log.info("Clustering batch end.");
@@ -198,6 +207,11 @@ public class ClusteringBatchService {
         active.setActiveTagRunId(runId);
         active.setUpdatedAt(now);
         groupActiveRunRepository.save(active);
+
+        eventPublisher.publishEvent(new ClusteringStatusChangedEvent(
+                groupId,
+                "CLUSTERING_COMPLETED"
+        ));
     }
 
     private List<ClusterBucket> fallbackSingletonClusters(UUID groupId) {

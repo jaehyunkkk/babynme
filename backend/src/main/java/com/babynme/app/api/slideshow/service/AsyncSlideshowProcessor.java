@@ -1,5 +1,6 @@
 package com.babynme.app.api.slideshow.service;
 
+import com.babynme.app.api.slideshow.event.SlideshowStatusChangedEvent;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
 import com.babynme.app.domain.slideshow.entity.SlideshowEntity;
@@ -12,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 import ws.schild.jave.process.ffmpeg.DefaultFFMPEGLocator;
 
 import java.io.BufferedWriter;
@@ -30,15 +32,18 @@ public class AsyncSlideshowProcessor {
     private final SlideshowItemRepository slideshowItemRepository;
     private final MediaItemRepository mediaItemRepository;
     private final StorageService storageService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AsyncSlideshowProcessor(SlideshowRepository slideshowRepository,
                                    SlideshowItemRepository slideshowItemRepository,
                                    MediaItemRepository mediaItemRepository,
-                                   StorageService storageService) {
+                                   StorageService storageService,
+                                   ApplicationEventPublisher eventPublisher) {
         this.slideshowRepository = slideshowRepository;
         this.slideshowItemRepository = slideshowItemRepository;
         this.mediaItemRepository = mediaItemRepository;
         this.storageService = storageService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Async
@@ -132,12 +137,22 @@ public class AsyncSlideshowProcessor {
             entity.setStatus("COMPLETED");
             entity.setResultUrl(key);
             slideshowRepository.save(entity);
+            eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
+                    entity.getGroupId(),
+                    entity.getSlideshowId(),
+                    entity.getStatus()
+            ));
 
         } catch (Exception e) {
             log.error("Slideshow processing failed", e);
             slideshowRepository.findById(slideshowId).ifPresent(entity -> {
                 entity.setStatus("FAILED");
                 slideshowRepository.save(entity);
+                eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
+                        entity.getGroupId(),
+                        entity.getSlideshowId(),
+                        entity.getStatus()
+                ));
             });
         } finally {
             if (tempDir != null) {
