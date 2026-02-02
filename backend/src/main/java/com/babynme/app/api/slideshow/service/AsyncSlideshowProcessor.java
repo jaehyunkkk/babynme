@@ -1,5 +1,6 @@
 package com.babynme.app.api.slideshow.service;
 
+import com.babynme.app.api.slideshow.event.SlideshowStatusChangedEvent;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
 import com.babynme.app.domain.slideshow.entity.SlideshowEntity;
@@ -9,6 +10,7 @@ import com.babynme.app.domain.slideshow.repository.SlideshowRepository;
 import com.babynme.app.infra.storage.StorageService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 // import org.springframework.transaction.annotation.Transactional; // 제거됨
@@ -32,15 +34,18 @@ public class AsyncSlideshowProcessor {
     private final SlideshowItemRepository slideshowItemRepository;
     private final MediaItemRepository mediaItemRepository;
     private final StorageService storageService;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AsyncSlideshowProcessor(SlideshowRepository slideshowRepository,
                                    SlideshowItemRepository slideshowItemRepository,
                                    MediaItemRepository mediaItemRepository,
-                                   StorageService storageService) {
+                                   StorageService storageService,
+                                   ApplicationEventPublisher eventPublisher) {
         this.slideshowRepository = slideshowRepository;
         this.slideshowItemRepository = slideshowItemRepository;
         this.mediaItemRepository = mediaItemRepository;
         this.storageService = storageService;
+        this.eventPublisher = eventPublisher;
     }
 
     @Async
@@ -55,6 +60,7 @@ public class AsyncSlideshowProcessor {
             if (items.isEmpty()) {
                 log.warn("No items found for slideshow {}", slideshowId);
                 updateStatus(slideshowId, "FAILED", null);
+                publishStatus(slideshowId, "FAILED");
                 return;
             }
 
@@ -78,6 +84,7 @@ public class AsyncSlideshowProcessor {
             if (imageFilePaths.isEmpty()) {
                 log.warn("No images could be downloaded for slideshow {}", slideshowId);
                 updateStatus(slideshowId, "FAILED", null);
+                publishStatus(slideshowId, "FAILED");
                 return;
             }
 
@@ -176,10 +183,16 @@ public class AsyncSlideshowProcessor {
             entity.setStatus("COMPLETED");
             entity.setResultUrl(key);
             slideshowRepository.save(entity);
+            eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
+                    entity.getGroupId(),
+                    entity.getSlideshowId(),
+                    entity.getStatus()
+            ));
 
         } catch (Exception e) {
             log.error("Slideshow processing failed", e);
             updateStatus(slideshowId, "FAILED", null);
+            publishStatus(slideshowId, "FAILED");
         } finally {
             if (tempDir != null) {
                 deleteDirectory(tempDir.toFile());
@@ -198,6 +211,16 @@ public class AsyncSlideshowProcessor {
         } catch (Exception e) {
             log.error("Failed to update status for slideshow {}", id, e);
         }
+    }
+
+    private void publishStatus(UUID slideshowId, String status) {
+        slideshowRepository.findById(slideshowId).ifPresent(entity ->
+                eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
+                        entity.getGroupId(),
+                        entity.getSlideshowId(),
+                        status
+                ))
+        );
     }
 
     private String getExtension(String filename) {
