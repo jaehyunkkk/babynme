@@ -26,6 +26,7 @@ import com.babynme.app.infra.storage.StorageService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import net.coobird.thumbnailator.Thumbnails;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -47,6 +49,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -277,13 +280,31 @@ public class MediaService {
                 ))
                 .orElse(null);
 
+        List<MediaFileEntity> files = mediaFileRepository.findByMediaId(mediaId);
+        String frontStorageUrl = null;
+        String frontThumbUrl = null;
+        String rearStorageUrl = item.getStorageUrl();
+        String rearThumbUrl = item.getThumbUrl();
+
+        for (MediaFileEntity file : files) {
+            if ("FRONT".equalsIgnoreCase(file.getVariant())) {
+                frontStorageUrl = file.getStorageUrl();
+                frontThumbUrl = file.getThumbUrl();
+            } else if ("REAR".equalsIgnoreCase(file.getVariant())) {
+                rearStorageUrl = file.getStorageUrl();
+                rearThumbUrl = file.getThumbUrl();
+            }
+        }
+
         return new MediaDetailResponse(
                 item.getMediaId(),
                 item.getGroupId(),
                 uploadedBy,
                 item.getMediaType(),
-                storageService.presignGetUrl(item.getStorageUrl(), MEDIA_URL_TTL),
-                storageService.presignGetUrl(item.getThumbUrl(), MEDIA_URL_TTL),
+                storageService.presignGetUrl(rearStorageUrl, MEDIA_URL_TTL),
+                storageService.presignGetUrl(rearThumbUrl, MEDIA_URL_TTL),
+                storageService.presignGetUrl(frontStorageUrl, MEDIA_URL_TTL),
+                storageService.presignGetUrl(frontThumbUrl, MEDIA_URL_TTL),
                 item.getTakenAt(),
                 item.getCameraFacing(),
                 item.getOrientation(),
@@ -312,6 +333,69 @@ public class MediaService {
         OffsetDateTime now = OffsetDateTime.now();
         item.setDeletedAt(now);
         item.setUpdatedAt(now);
+    }
+
+    public void regenerateThumbnails(UUID groupId, UUID userId) {
+        groupAccessService.ensureOwner(groupId, userId);
+        doRegenerateThumbnails(groupId);
+    }
+
+    @Async
+    public void doRegenerateThumbnails(UUID groupId) {
+        log.info("Starting thumbnail regeneration for group: {}", groupId);
+        List<MediaItemEntity> mediaItems = mediaItemRepository.findAll(MediaItemSpec.defaultCondition(groupId));
+        for (MediaItemEntity item : mediaItems) {
+            try {
+                regenerateThumbnailForItem(item);
+            } catch (Exception e) {
+                log.error("Failed to regenerate thumbnail for media item: {}", item.getMediaId(), e);
+            }
+        }
+        log.info("Finished thumbnail regeneration for group: {}", groupId);
+    }
+
+    @Transactional
+    public void regenerateThumbnailForItem(MediaItemEntity item) throws IOException {
+        boolean itemUpdated = false;
+        if ((item.getThumbUrl() == null || item.getThumbUrl().isBlank()) && (item.getStorageUrl() != null && !item.getStorageUrl().isBlank())) {
+            String thumbKey = generateAndSaveThumb(item.getStorageUrl());
+            if (thumbKey != null) {
+                item.setThumbUrl(thumbKey);
+                itemUpdated = true;
+            }
+        }
+
+        List<MediaFileEntity> files = mediaFileRepository.findByMediaId(item.getMediaId());
+        for (MediaFileEntity file : files) {
+            if ((file.getThumbUrl() == null || file.getThumbUrl().isBlank()) && (file.getStorageUrl() != null && !file.getStorageUrl().isBlank())) {
+                String thumbKey = generateAndSaveThumb(file.getStorageUrl());
+                if (thumbKey != null) {
+                    file.setThumbUrl(thumbKey);
+                    mediaFileRepository.save(file);
+                }
+            }
+        }
+
+        if (itemUpdated) {
+            mediaItemRepository.save(item);
+        }
+    }
+
+    private String generateAndSaveThumb(String storageKey) throws IOException {
+        byte[] originalData = storageService.download(storageKey);
+        if (originalData == null) {
+            return null;
+        }
+
+        String thumbKey = buildThumbKey(storageKey);
+        ByteArrayOutputStream thumbOutputStream = new ByteArrayOutputStream();
+        Thumbnails.of(new java.io.ByteArrayInputStream(originalData))
+            .size(400, 400)
+            .toOutputStream(thumbOutputStream);
+        byte[] thumbData = thumbOutputStream.toByteArray();
+
+        storageService.upload(thumbKey, thumbData);
+        return thumbKey;
     }
 
     private MediaBatchItemResponse handleItem(UUID groupId,
@@ -372,8 +456,9 @@ public class MediaService {
             mediaItem.setUpdatedAt(now);
 
             String representativeKey = "SUCCESS".equals(rearOutcome.status) ? rearOutcome.key : frontOutcome.key;
+            String representativeThumbKey = "SUCCESS".equals(rearOutcome.status) ? rearOutcome.thumbKey : frontOutcome.thumbKey;
             mediaItem.setStorageUrl(representativeKey);
-            mediaItem.setThumbUrl(null);
+            mediaItem.setThumbUrl(representativeThumbKey);
             mediaItemRepository.save(mediaItem);
             
             eventPublisher.publishEvent(new AiAnalysisNeededEvent(groupId, mediaId, item.caption()));
@@ -381,10 +466,10 @@ public class MediaService {
             log.info("Published AiAnalysisNeededEvent and FaceRecognitionNeededEvent for mediaId: {}", mediaId);
 
             if ("SUCCESS".equals(frontOutcome.status)) {
-                mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, null, now));
+                mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, frontOutcome.thumbKey, now));
             }
             if ("SUCCESS".equals(rearOutcome.status)) {
-                mediaFileRepository.save(buildMediaFile(mediaId, "REAR", rearOutcome.key, null, now));
+                mediaFileRepository.save(buildMediaFile(mediaId, "REAR", rearOutcome.key, rearOutcome.thumbKey, now));
             }
 
             if (mediaItem.getThumbUrl() != null) {
@@ -442,12 +527,33 @@ public class MediaService {
             return new UploadOutcome("FAILED", null, null);
         }
         String key = buildMediaKey(groupId, mediaId, variant, file.getOriginalFilename());
+        String thumbKey = buildThumbKey(key);
         try {
+            // Create thumbnail
+            ByteArrayOutputStream thumbOutputStream = new ByteArrayOutputStream();
+            Thumbnails.of(file.getInputStream())
+                .size(400, 400)
+                .toOutputStream(thumbOutputStream);
+            byte[] thumbData = thumbOutputStream.toByteArray();
+
+            // Upload original
             storageService.upload(key, file);
-            return new UploadOutcome("SUCCESS", key, null);
+            // Upload thumbnail
+            storageService.upload(thumbKey, thumbData);
+
+            return new UploadOutcome("SUCCESS", key, thumbKey);
         } catch (IOException e) {
+            log.error("File upload failed", e);
             return new UploadOutcome("FAILED", null, null);
         }
+    }
+
+    private static String buildThumbKey(String originalKey) {
+        int dotIndex = originalKey.lastIndexOf('.');
+        if (dotIndex == -1) {
+            return originalKey + "_thumb";
+        }
+        return originalKey.substring(0, dotIndex) + "_thumb" + originalKey.substring(dotIndex);
     }
 
     private String resolveMediaType(String value,

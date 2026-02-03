@@ -76,4 +76,11 @@ public class MediaController {
                             @AuthenticationPrincipal CustomUserPrincipal principal) {
         mediaService.deleteMedia(groupId, principal.getUserId(), mediaId);
     }
+
+    @PostMapping("/groups/{groupId}/media/regenerate-thumbnails")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void regenerateThumbnails(@PathVariable UUID groupId,
+                                     @AuthenticationPrincipal CustomUserPrincipal principal) {
+        mediaService.regenerateThumbnails(groupId, principal.getUserId());
+    }
 }

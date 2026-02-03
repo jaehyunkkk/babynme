@@ -1,11 +1,11 @@
 import React from 'react';
 import { Card, Button, Badge } from 'react-bootstrap';
 
-const MembersTab = ({ members, setShowInviteModal }) => {
+const MembersTab = ({ members, setShowInviteModal, isOwner }) => {
   return (
     <>
       <div className="d-flex justify-content-end mb-3 gap-2">
-        <Button variant="info" onClick={() => setShowInviteModal(true)}>초대 코드</Button>
+        {isOwner && <Button variant="info" onClick={() => setShowInviteModal(true)}>초대 코드</Button>}
       </div>
       <Card className="shadow-sm border-0">
         <Card.Body>

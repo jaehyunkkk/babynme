@@ -7,6 +7,7 @@ import { getAlbums, uploadMediaBatch, getMediaDetail, updateCaption, deleteMedia
 import { getInviteCodes, getGroupMembers, updateGroup, leaveGroup, getMyGroup } from '../api/group';
 import { getCollections, getCollectionMedia } from '../api/collections';
 import { runTagClustering } from '../api/batch';
+import { regenerateThumbnails } from '../api/media';
 
 import BabyTab from './components/BabyTab';
 import MediaTab from './components/MediaTab';
@@ -38,6 +39,7 @@ const GroupDetail = () => {
   const [collectionNextCursor, setCollectionNextCursor] = useState(null);
   const [selectedKeyword, setSelectedKeyword] = useState(null);
   const [isClustering, setIsClustering] = useState(false);
+  const [isRegenerating, setIsRegenerating] = useState(false);
   const [albumsCursor, setAlbumsCursor] = useState('');
   const [albumsNextCursor, setAlbumsNextCursor] = useState('');
   const [albumsStartDate, setAlbumsStartDate] = useState('');
@@ -58,34 +60,54 @@ const GroupDetail = () => {
   const [babyPhotos, setBabyPhotos] = useState([]);
   const [babyPhotosCursor, setBabyPhotosCursor] = useState(null);
 
-  const [mediaFiles, setMediaFiles] = useState([]);
+  const [frontFile, setFrontFile] = useState(null);
+  const [rearFile, setRearFile] = useState(null);
   const [caption, setCaption] = useState('');
+  const [takenAt, setTakenAt] = useState(new Date());
   const [mediaDetail, setMediaDetail] = useState(null);
   const [mediaCaption, setMediaCaption] = useState('');
 
   const [groupName, setGroupName] = useState('');
   const [groupRelation, setGroupRelation] = useState('MOTHER');
+  const [isOwner, setIsOwner] = useState(false);
 
   const fetchData = async () => {
     try {
-      const [babiesRes, albumsRes, membersRes, inviteRes, groupRes] = await Promise.all([
+      // 1. Fetch group info first to get the user's role
+      const groupRes = await getMyGroup();
+      let owner = false;
+      if (groupRes.data && groupRes.data.groupId === groupId) {
+        setGroupInfo(groupRes.data);
+        setGroupName(groupRes.data.groupName || '');
+        setGroupRelation(groupRes.data.relation || 'MOTHER');
+        if (groupRes.data.role === 'OWNER') {
+          owner = true;
+          setIsOwner(true);
+        }
+      }
+
+      // 2. Fetch other data
+      const promises = [
         getBabies(groupId),
         getAlbums(groupId, buildAlbumParams()),
         getGroupMembers(groupId),
-        getInviteCodes(groupId),
-        getMyGroup(),
-      ]);
+      ];
+
+      if (owner) {
+        promises.push(getInviteCodes(groupId));
+      }
+
+      const [babiesRes, albumsRes, membersRes, inviteRes] = await Promise.all(promises);
 
       setBabies(babiesRes.data.babies || []);
       setAlbums(albumsRes.data.medias || albumsRes.data.items || []);
       setAlbumsNextCursor(albumsRes.data.nextCursor || '');
       setMembers(membersRes.data.groupMembers || []);
-      setInviteCodes(inviteRes.data);
-      if (groupRes.data && groupRes.data.groupId === groupId) {
-        setGroupInfo(groupRes.data);
-        setGroupName(groupRes.data.groupName || '');
-        setGroupRelation(groupRes.data.relation || 'MOTHER');
+
+      if (owner && inviteRes) {
+        setInviteCodes(inviteRes.data);
       }
+
     } catch (err) {
       setAlert('그룹 정보를 불러오는데 실패했습니다.');
     }
@@ -145,6 +167,19 @@ const GroupDetail = () => {
     }
   };
 
+  const handleRegenerateThumbnails = async () => {
+    setAlert('');
+    setIsRegenerating(true);
+    try {
+      await regenerateThumbnails(groupId);
+      setAlert('썸네일 재생성 요청을 보냈습니다. 잠시 후 새로고침하여 확인해주세요.');
+    } catch (err) {
+      setAlert('썸네일 재생성 요청에 실패했습니다.');
+    } finally {
+      setIsRegenerating(false);
+    }
+  };
+
   useEffect(() => {
     fetchData();
   }, [groupId]);
@@ -185,28 +220,39 @@ const GroupDetail = () => {
 
   const handleMediaSubmit = async (e) => {
     e.preventDefault();
-    const data = new FormData();
+    if (!frontFile && !rearFile) {
+      setAlert('전면 또는 후면 사진 중 하나 이상을 선택해야 합니다.');
+      return;
+    }
 
-    const items = mediaFiles.map((file) => ({
+    const data = new FormData();
+    const clientMediaKey = `media-${Date.now()}`;
+    const items = [{
+      clientMediaKey: clientMediaKey,
       mediaType: 'PHOTO',
       caption: caption,
-      takenAt: new Date().toISOString(),
+      takenAt: takenAt.toISOString(),
       files: {
-        front: { clientFileKey: file.name },
-        rear: null,
+        front: frontFile ? { clientFileKey: frontFile.name } : null,
+        rear: rearFile ? { clientFileKey: rearFile.name } : null,
       },
-    }));
+    }];
 
     data.append('items', JSON.stringify(items));
-    mediaFiles.forEach((file) => {
-      data.append('files', file);
-    });
+    if (frontFile) {
+      data.append('files', frontFile);
+    }
+    if (rearFile) {
+      data.append('files', rearFile);
+    }
 
     try {
       await uploadMediaBatch(groupId, data);
       setShowMediaModal(false);
-      setMediaFiles([]);
+      setFrontFile(null);
+      setRearFile(null);
       setCaption('');
+      setTakenAt(new Date());
       fetchData();
     } catch (err) {
       setAlert('미디어 업로드에 실패했습니다.');
@@ -373,10 +419,13 @@ const GroupDetail = () => {
               openMediaDetail={openMediaDetail}
               albumsNextCursor={albumsNextCursor}
               handleAlbumsNext={handleAlbumsNext}
+              isOwner={isOwner}
+              isRegenerating={isRegenerating}
+              handleRegenerateThumbnails={handleRegenerateThumbnails}
             />
           </Tab.Pane>
           <Tab.Pane eventKey="members">
-            <MembersTab members={members} setShowInviteModal={() => setShowInviteModal(true)} />
+            <MembersTab members={members} setShowInviteModal={() => setShowInviteModal(true)} isOwner={isOwner} />
           </Tab.Pane>
           <Tab.Pane eventKey="collections">
             <CollectionsTab
@@ -441,9 +490,14 @@ const GroupDetail = () => {
         show={showMediaModal}
         handleClose={() => setShowMediaModal(false)}
         handleSubmit={handleMediaSubmit}
-        setMediaFiles={setMediaFiles}
+        frontFile={frontFile}
+        setFrontFile={setFrontFile}
+        rearFile={rearFile}
+        setRearFile={setRearFile}
         caption={caption}
         setCaption={setCaption}
+        takenAt={takenAt}
+        setTakenAt={setTakenAt}
       />
 
       <MediaDetailModal
