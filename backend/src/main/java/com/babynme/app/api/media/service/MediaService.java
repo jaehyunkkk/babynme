@@ -366,8 +366,9 @@ public class MediaService {
             mediaItem.setMediaType(mediaType);
             mediaItem.setCaption(item.caption());
             mediaItem.setTakenAt(item.takenAt() != null ? item.takenAt() : now);
-            mediaItem.setCameraFacing(resolveCameraFacing(item.cameraFacing(), rearRequested));
-            mediaItem.setOrientation(item.orientation());
+            mediaItem.setCameraFacing(resolveCameraFacing(item.cameraFacing(), frontRequested, rearRequested));
+            Short orientation = item.orientation() != null ? item.orientation() : (short) -1;
+            mediaItem.setOrientation(orientation);
             mediaItem.setCreatedAt(now);
             mediaItem.setUpdatedAt(now);
 
@@ -457,14 +458,7 @@ public class MediaService {
         if (value != null && !value.isBlank()) {
             return value.toUpperCase();
         }
-        if (rearRequested || rearFile != null) {
-            return "DUAL";
-        }
-        if (frontFile != null && frontFile.getContentType() != null
-                && frontFile.getContentType().startsWith("video/")) {
-            return "VIDEO";
-        }
-        return "PHOTO";
+        return "UNKNOWN";
     }
 
     private List<MediaBatchItemRequest> parseItems(String itemsJson) {
@@ -545,11 +539,20 @@ public class MediaService {
         return "groups/" + groupId + "/media/" + mediaId + "/" + side + "/" + UUID.randomUUID() + extension;
     }
 
-    private static String resolveCameraFacing(String value, boolean rearRequested) {
+    private static String resolveCameraFacing(String value, boolean frontRequested, boolean rearRequested) {
         if (value != null && !value.isBlank()) {
             return value.toUpperCase();
         }
-        return rearRequested ? "DUAL" : "UNKNOWN";
+        if (frontRequested && rearRequested) {
+            return "DUAL";
+        }
+        if (frontRequested) {
+            return "FRONT";
+        }
+        if (rearRequested) {
+            return "REAR";
+        }
+        return "UNKNOWN";
     }
 
     private static String fileExtension(String originalFilename) {
