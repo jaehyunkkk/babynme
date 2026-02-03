@@ -137,7 +137,9 @@ public class MediaService {
                                         UUID userId,
                                         String cursor,
                                         LocalDate startDate,
-                                        LocalDate endDate) {
+                                        LocalDate endDate,
+                                        UUID babyId,
+                                        UUID filterByUserId) {
         groupAccessService.ensureMember(groupId, userId);
 
         OffsetDateTime cursorTakenAt = null;
@@ -166,6 +168,14 @@ public class MediaService {
         Specification<MediaItemEntity> spec = Specification.where(MediaItemSpec.defaultCondition(groupId))
                 .and(MediaItemSpec.filterDateRange(startAt, endAt))
                 .and(MediaItemSpec.withCursor(cursorTakenAt, cursorMediaId));
+
+        if (babyId != null) {
+            spec = spec.and(MediaItemSpec.hasBabyId(babyId));
+        }
+
+        if (filterByUserId != null) {
+            spec = spec.and(MediaItemSpec.withUserId(filterByUserId));
+        }
 
         Pageable pageable = PageRequest.of(0, PAGE_SIZE, Sort.by(
                 Sort.Order.desc("takenAt"),

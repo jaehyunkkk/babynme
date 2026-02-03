@@ -103,4 +103,14 @@ public class MediaItemSpec {
             return cb.exists(subquery);
         };
     }
+
+    // 6. 사용자 ID 필터
+    public static Specification<MediaItemEntity> withUserId(UUID userId) {
+        return (root, query, cb) -> {
+            if (userId == null) {
+                return null;
+            }
+            return cb.equal(root.get("userId"), userId);
+        };
+    }
 }
