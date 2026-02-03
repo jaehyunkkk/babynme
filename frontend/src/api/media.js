@@ -15,3 +15,5 @@ export const getMediaDetail = (groupId, mediaId) => api.get(`/groups/${groupId}/
 export const updateCaption = (groupId, mediaId, caption) => api.put(`/groups/${groupId}/media/${mediaId}/caption`, { caption });
 
 export const deleteMedia = (groupId, mediaId) => api.delete(`/groups/${groupId}/media/${mediaId}`);
+
+export const regenerateThumbnails = (groupId) => api.post(`/groups/${groupId}/media/regenerate-thumbnails`);

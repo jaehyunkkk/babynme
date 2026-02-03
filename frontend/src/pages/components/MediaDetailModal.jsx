@@ -8,7 +8,12 @@ const MediaDetailModal = ({ show, handleClose, mediaDetail, mediaCaption, setMed
       <Modal.Body>
         {mediaDetail && (
           <>
-            <img src={mediaDetail.storageUrl} alt="media" className="img-fluid mb-3" />
+            <div style={{ display: 'flex', gap: '10px' }} className="mb-3">
+              <img src={mediaDetail.storageUrl} alt="media" className="img-fluid" style={{ flex: 1, width: '50%', objectFit: 'cover' }} />
+              {mediaDetail.frontStorageUrl && (
+                <img src={mediaDetail.frontStorageUrl} alt="media front" className="img-fluid" style={{ flex: 1, width: '50%', objectFit: 'cover' }} />
+              )}
+            </div>
             <div className="mb-2 text-muted">업로더: {mediaDetail.uploadedBy?.nickname || '-'}</div>
             <div className="mb-2 text-muted">
               촬영: {mediaDetail.takenAt ? new Date(mediaDetail.takenAt).toLocaleString() : '-'}

@@ -10,6 +10,8 @@ public record MediaDetailResponse(
         String mediaType,
         String storageUrl,
         String thumbUrl,
+        String frontStorageUrl,
+        String frontThumbUrl,
         OffsetDateTime takenAt,
         String cameraFacing,
         Short orientation,

@@ -15,7 +15,10 @@ const MediaTab = ({
   setShowMediaModal,
   openMediaDetail,
   albumsNextCursor,
-  handleAlbumsNext
+  handleAlbumsNext,
+  isOwner,
+  isRegenerating,
+  handleRegenerateThumbnails,
 }) => {
   return (
     <>
@@ -53,7 +56,7 @@ const MediaTab = ({
               </Button>
             </Col>
           </Row>
-          <div className="mt-2">
+          <div className="mt-2 d-flex gap-2">
             <Button
               variant="outline-warning"
               className="w-100"
@@ -62,6 +65,16 @@ const MediaTab = ({
             >
               {isClustering ? '실행 중...' : '태그 클러스터링 실행'}
             </Button>
+            {isOwner && (
+              <Button
+                variant="outline-danger"
+                className="w-100"
+                onClick={handleRegenerateThumbnails}
+                disabled={isRegenerating}
+              >
+                {isRegenerating ? '실행 중...' : '썸네일 재생성'}
+              </Button>
+            )}
           </div>
         </Card.Body>
       </Card>
@@ -73,11 +86,20 @@ const MediaTab = ({
         {albums.map((media) => (
           <Col key={media.mediaId} xs={6} md={3} className="mb-3">
             <Card className="h-100 border-0 shadow-sm overflow-hidden" onClick={() => openMediaDetail(media.mediaId)}>
-              <img
-                src={media.thumbUrl || media.storageUrl}
-                alt="media"
-                style={{ height: '150px', objectFit: 'cover' }}
-              />
+              <div style={{ display: 'flex', height: '150px' }}>
+                <img
+                  src={media.thumbUrl || media.storageUrl}
+                  alt="media"
+                  style={{ flex: 1, width: '50%', objectFit: 'cover', overflow: 'hidden' }}
+                />
+                {media.frontThumbUrl && (
+                  <img
+                    src={media.frontThumbUrl}
+                    alt="media front"
+                    style={{ flex: 1, width: '50%', objectFit: 'cover', overflow: 'hidden' }}
+                  />
+                )}
+              </div>
               <Card.Body className="p-2">
                 <small className="text-muted d-block">{new Date(media.takenAt).toLocaleDateString()}</small>
                 <p className="small mb-0 text-truncate">{media.caption || '캡션 없음'}</p>
