@@ -355,7 +355,7 @@ public class MediaService {
     }
 
     @Transactional
-    public void regenerateThumbnailForItem(MediaItemEntity item) throws IOException {
+    public String regenerateThumbnailForItem(MediaItemEntity item) throws IOException {
         boolean itemUpdated = false;
         if ((item.getThumbUrl() == null || item.getThumbUrl().isBlank()) && (item.getStorageUrl() != null && !item.getStorageUrl().isBlank())) {
             String thumbKey = generateAndSaveThumb(item.getStorageUrl());
@@ -379,6 +379,7 @@ public class MediaService {
         if (itemUpdated) {
             mediaItemRepository.save(item);
         }
+        return item.getThumbUrl();
     }
 
     private String generateAndSaveThumb(String storageKey) throws IOException {
