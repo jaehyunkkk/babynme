@@ -61,10 +61,10 @@ public class ClusteringNotificationListener {
         String title;
         String message;
         if ("CLUSTERING_COMPLETED".equalsIgnoreCase(type)) {
-            title = "우리 아기 새 사진 도착!";
-            message = "오늘 찍은 따끈따끈한 사진들이 앨범에 올라왔어요.";
+            title = "앨범 제작이 완료되었어요!";
+            message = "새로운 추억을 확인해 보세요.";
         } else {
-            title = "새 사진 정리에 실패했어요";
+            title = "앨범 생성에 실패했어요";
             message = "잠시 후 다시 시도해 주세요.";
         }
 
