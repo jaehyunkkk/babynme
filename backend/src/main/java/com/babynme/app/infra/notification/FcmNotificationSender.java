@@ -53,6 +53,9 @@ public class FcmNotificationSender implements NotificationSender {
                     idx++;
                 }
             }
+            log.info("FCM send completed. successCount={}, failureCount={}",
+                    response.getSuccessCount(),
+                    response.getFailureCount());
         } catch (Exception e) {
             log.warn("FCM send failed", e);
         }

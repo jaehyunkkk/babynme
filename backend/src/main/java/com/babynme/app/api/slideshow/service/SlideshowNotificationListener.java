@@ -36,8 +36,10 @@ public class SlideshowNotificationListener {
     }
 
     @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void handleSlideshowStatusChanged(SlideshowStatusChangedEvent event) {
+        log.info("SlideshowStatusChangedEvent received. groupId={}, slideshowId={}, status={}",
+                event.groupId(), event.slideshowId(), event.status());
         Set<UUID> userIds = groupMemberRepository.findAllByGroupIdWithUser(event.groupId())
                 .stream()
                 .map(GroupMemberEntity::getUser)
@@ -64,7 +66,7 @@ public class SlideshowNotificationListener {
         if ("COMPLETED".equalsIgnoreCase(status)) {
             type = "SLIDESHOW_COMPLETED";
             title = "추억 영상 완성!";
-            message = "지난 한 달간의 소중한 순간들을 영상으로 담았습니다.";
+            message = "지난 소중한 순간들을 영상으로 담았습니다.";
         } else {
             type = "SLIDESHOW_FAILED";
             title = "슬라이드쇼 제작에 실패했어요";

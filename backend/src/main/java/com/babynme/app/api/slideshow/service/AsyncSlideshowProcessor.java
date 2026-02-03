@@ -203,6 +203,7 @@ public class AsyncSlideshowProcessor {
             entity.setResultUrl(key);
             entity.setResultThumbUrl(slideshowThumbUrl); // Set the slideshow thumbnail
             slideshowRepository.save(entity);
+            log.info("Slideshow completed. groupId={}, slideshowId={}", entity.getGroupId(), entity.getSlideshowId());
             eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
                     entity.getGroupId(),
                     entity.getSlideshowId(),
@@ -234,13 +235,15 @@ public class AsyncSlideshowProcessor {
     }
 
     private void publishStatus(UUID slideshowId, String status) {
-        slideshowRepository.findById(slideshowId).ifPresent(entity ->
+        slideshowRepository.findById(slideshowId).ifPresent(entity -> {
+                log.info("Publishing slideshow status. groupId={}, slideshowId={}, status={}",
+                        entity.getGroupId(), entity.getSlideshowId(), status);
                 eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
                         entity.getGroupId(),
                         entity.getSlideshowId(),
                         status
-                ))
-        );
+                ));
+        });
     }
 
     private String getExtension(String filename) {
