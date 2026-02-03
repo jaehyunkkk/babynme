@@ -49,8 +49,10 @@ public class MediaController {
                                         @RequestParam(required = false) String cursor,
                                         @RequestParam(required = false) LocalDate startDate,
                                         @RequestParam(required = false) LocalDate endDate,
+                                        @RequestParam(required = false) UUID babyId,
+                                        @RequestParam(required = false) UUID filterByUserId,
                                         @AuthenticationPrincipal CustomUserPrincipal principal) {
-        return mediaService.getAlbums(groupId, principal.getUserId(), cursor, startDate, endDate);
+        return mediaService.getAlbums(groupId, principal.getUserId(), cursor, startDate, endDate, babyId, filterByUserId);
     }
 
     @GetMapping("/groups/{groupId}/media/{mediaId}")
