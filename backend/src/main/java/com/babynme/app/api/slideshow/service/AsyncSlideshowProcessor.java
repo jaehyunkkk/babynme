@@ -1,6 +1,7 @@
 package com.babynme.app.api.slideshow.service;
 
 import com.babynme.app.api.slideshow.event.SlideshowStatusChangedEvent;
+import com.babynme.app.api.media.service.MediaService;
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.media.repository.MediaItemRepository;
 import com.babynme.app.domain.slideshow.entity.SlideshowEntity;
@@ -24,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -35,23 +37,27 @@ public class AsyncSlideshowProcessor {
     private final MediaItemRepository mediaItemRepository;
     private final StorageService storageService;
     private final ApplicationEventPublisher eventPublisher;
+    private final MediaService mediaService;
 
     public AsyncSlideshowProcessor(SlideshowRepository slideshowRepository,
                                    SlideshowItemRepository slideshowItemRepository,
                                    MediaItemRepository mediaItemRepository,
                                    StorageService storageService,
-                                   ApplicationEventPublisher eventPublisher) {
+                                   ApplicationEventPublisher eventPublisher,
+                                   MediaService mediaService) {
         this.slideshowRepository = slideshowRepository;
         this.slideshowItemRepository = slideshowItemRepository;
         this.mediaItemRepository = mediaItemRepository;
         this.storageService = storageService;
         this.eventPublisher = eventPublisher;
+        this.mediaService = mediaService;
     }
 
     @Async
     // @Transactional 제거: 긴 작업 동안 DB 커넥션을 잡지 않도록 함
     public void processSlideshow(UUID slideshowId) {
         Path tempDir = null;
+        String slideshowThumbUrl = null;
         try {
             // 1. 상태 업데이트 (PROCESSING)
             updateStatus(slideshowId, "PROCESSING", null);
@@ -62,6 +68,19 @@ public class AsyncSlideshowProcessor {
                 updateStatus(slideshowId, "FAILED", null);
                 publishStatus(slideshowId, "FAILED");
                 return;
+            }
+
+            // Regenerate thumbnail for the first item if needed
+            if (!items.isEmpty()) {
+                SlideshowItemEntity firstItem = items.get(0);
+                Optional<MediaItemEntity> mediaItemOpt = mediaItemRepository.findById(firstItem.getMediaId());
+                if (mediaItemOpt.isPresent()) {
+                    try {
+                        slideshowThumbUrl = mediaService.regenerateThumbnailForItem(mediaItemOpt.get());
+                    } catch (Exception e) {
+                        log.error("Failed to regenerate thumbnail for the first media item {} during slideshow processing", mediaItemOpt.get().getMediaId(), e);
+                    }
+                }
             }
 
             tempDir = Files.createTempDirectory("slideshow_" + slideshowId);
@@ -182,6 +201,7 @@ public class AsyncSlideshowProcessor {
             // 3. 상태 업데이트 (COMPLETED)
             entity.setStatus("COMPLETED");
             entity.setResultUrl(key);
+            entity.setResultThumbUrl(slideshowThumbUrl); // Set the slideshow thumbnail
             slideshowRepository.save(entity);
             eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
                     entity.getGroupId(),
