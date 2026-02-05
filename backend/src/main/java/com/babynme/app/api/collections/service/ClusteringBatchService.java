@@ -19,12 +19,9 @@ import com.babynme.app.domain.keyword.repository.KeywordEmbeddingJdbcRepository;
 import com.babynme.app.domain.keyword.repository.KeywordRepository;
 import com.babynme.app.domain.keyword.repository.MediaKeywordRepository;
 import com.babynme.app.infra.ai.AiKeywordClient;
-import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.HDBSCANLinearMemory;
-import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.PointerDensityHierarchyRepresentationResult;
-import de.lmu.ifi.dbs.elki.algorithm.clustering.hierarchical.extraction.HDBSCANHierarchyExtraction;
+import de.lmu.ifi.dbs.elki.algorithm.clustering.DBSCAN;
 import de.lmu.ifi.dbs.elki.data.Clustering;
 import de.lmu.ifi.dbs.elki.data.DoubleVector;
-import de.lmu.ifi.dbs.elki.data.model.DendrogramModel;
 import de.lmu.ifi.dbs.elki.data.type.TypeUtil;
 import de.lmu.ifi.dbs.elki.database.Database;
 import de.lmu.ifi.dbs.elki.database.StaticArrayDatabase;
@@ -49,6 +46,7 @@ public class ClusteringBatchService {
     private static final int TOP_K = 10;
     private static final int MIN_CLUSTER_SIZE = 2;
     private static final int MIN_SAMPLES = 2;
+    private static final double EPS = 0.25;
 
     private final GroupRepository groupRepository;
     private final EmbeddingModelRepository embeddingModelRepository;
@@ -151,10 +149,10 @@ public class ClusteringBatchService {
             paramsJson = "{\"mode\":\"fallback-singleton\"}";
             log.info("Clustering fallback singleton. groupId={}, keywordCount={}", groupId, clusters.size());
         } else {
-            clusters = clusterByHdbscan(items);
-            paramsJson = "{\"algorithm\":\"HDBSCAN\",\"metric\":\"cosine\",\"minClusterSize\":"
-                    + MIN_CLUSTER_SIZE + ",\"minSamples\":" + MIN_SAMPLES + "}";
-            log.info("Clustering HDBSCAN. groupId={}, itemCount={}, clusterCount={}",
+            clusters = clusterByDbscan(items);
+            paramsJson = "{\"algorithm\":\"DBSCAN\",\"metric\":\"cosine\",\"eps\":"
+                    + EPS + ",\"minSamples\":" + MIN_SAMPLES + "}";
+            log.info("Clustering DBSCAN. groupId={}, itemCount={}, clusterCount={}",
                     groupId, items.size(), clusters.size());
         }
 
@@ -170,7 +168,7 @@ public class ClusteringBatchService {
         run.setGroupId(groupId);
         run.setModelId(model.getModelId());
         run.setType("TAG");
-        run.setAlgorithm("HDBSCAN");
+        run.setAlgorithm("DBSCAN");
         run.setParamsJson(paramsJson);
         run.setCreatedAt(now);
         clusteringRunRepository.save(run);
@@ -283,7 +281,7 @@ public class ClusteringBatchService {
         return buckets;
     }
 
-    private List<ClusterBucket> clusterByHdbscan(List<EmbeddingItem> items) {
+    private List<ClusterBucket> clusterByDbscan(List<EmbeddingItem> items) {
         try {
             double[][] data = new double[items.size()][];
             for (int i = 0; i < items.size(); i++) {
@@ -294,15 +292,13 @@ public class ClusteringBatchService {
             database.initialize();
 
             Relation<DoubleVector> relation = database.getRelation(TypeUtil.DOUBLE_VECTOR_FIELD);
-            HDBSCANLinearMemory<DoubleVector> hdbscan =
-                    new HDBSCANLinearMemory<>(CosineDistanceFunction.STATIC, MIN_SAMPLES);
-            PointerDensityHierarchyRepresentationResult hierarchy = hdbscan.run(database, relation);
-            HDBSCANHierarchyExtraction extractor = new HDBSCANHierarchyExtraction(hdbscan, MIN_CLUSTER_SIZE, false);
-            Clustering<DendrogramModel> clustering = extractor.run(hierarchy);
+            DBSCAN<DoubleVector> dbscan =
+                    new DBSCAN<>(CosineDistanceFunction.STATIC, EPS, MIN_SAMPLES);
+            Clustering<?> clustering = dbscan.run(database);
             DBIDRange range = (DBIDRange) relation.getDBIDs();
 
             List<ClusterBucket> clusters = new ArrayList<>();
-            for (Cluster<DendrogramModel> cluster : clustering.getAllClusters()) {
+            for (Cluster<?> cluster : clustering.getAllClusters()) {
                 if (cluster.isNoise()) {
                     continue;
                 }
@@ -330,7 +326,7 @@ public class ClusteringBatchService {
             }
             return clusters;
         } catch (Exception e) {
-            log.warn("HDBSCAN clustering failed, fallback to singleton clusters.", e);
+            log.warn("DBSCAN clustering failed, fallback to singleton clusters.", e);
             return List.of();
         }
     }
