@@ -27,6 +27,11 @@ public class AiEnqueueService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleAiAnalysisEvent(AiAnalysisNeededEvent event) {
         log.info("Starting AI analysis for mediaId: {}", event.mediaId());
+        log.info("AI analysis event received. groupId={}, mediaId={}, captionPresent={}, captionLength={}",
+                event.groupId(),
+                event.mediaId(),
+                event.caption() != null && !event.caption().isBlank(),
+                event.caption() == null ? 0 : event.caption().length());
         try {
             visionKeywordService.analyze(event.groupId(), event.mediaId());
         } catch (Exception e) {
