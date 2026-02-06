@@ -11,6 +11,7 @@ import com.babynme.app.domain.cluster.repository.ClusterMemberRepository;
 import com.babynme.app.domain.cluster.repository.ClusterRepository;
 import com.babynme.app.domain.cluster.repository.ClusteringRunRepository;
 import com.babynme.app.domain.cluster.repository.GroupActiveRunRepository;
+import com.babynme.app.domain.cluster.repository.MediaClusterTempLinkRepository;
 import com.babynme.app.domain.embedding.entity.EmbeddingModelEntity;
 import com.babynme.app.domain.embedding.repository.EmbeddingModelRepository;
 import com.babynme.app.domain.group.repository.GroupRepository;
@@ -57,6 +58,7 @@ public class ClusteringBatchService {
     private final ClusterRepository clusterRepository;
     private final ClusterMemberRepository clusterMemberRepository;
     private final GroupActiveRunRepository groupActiveRunRepository;
+    private final MediaClusterTempLinkRepository tempLinkRepository;
     private final AiKeywordClient aiKeywordClient;
     private final CategoryRepository categoryRepository;
     private final ApplicationEventPublisher eventPublisher;
@@ -70,6 +72,7 @@ public class ClusteringBatchService {
                                   ClusterRepository clusterRepository,
                                   ClusterMemberRepository clusterMemberRepository,
                                   GroupActiveRunRepository groupActiveRunRepository,
+                                  MediaClusterTempLinkRepository tempLinkRepository,
                                   AiKeywordClient aiKeywordClient,
                                   CategoryRepository categoryRepository,
                                   ApplicationEventPublisher eventPublisher) {
@@ -82,6 +85,7 @@ public class ClusteringBatchService {
         this.clusterRepository = clusterRepository;
         this.clusterMemberRepository = clusterMemberRepository;
         this.groupActiveRunRepository = groupActiveRunRepository;
+        this.tempLinkRepository = tempLinkRepository;
         this.aiKeywordClient = aiKeywordClient;
         this.categoryRepository = categoryRepository;
         this.eventPublisher = eventPublisher;
@@ -122,6 +126,10 @@ public class ClusteringBatchService {
     }
 
     private void clusterGroup(UUID groupId) {
+        UUID previousRunId = groupActiveRunRepository.findByGroupId(groupId)
+                .map(GroupActiveRunEntity::getActiveTagRunId)
+                .orElse(null);
+
         EmbeddingModelEntity model = embeddingModelRepository
                 .findTopByModalityOrderByCreatedAtDesc("text")
                 .orElse(null);
@@ -261,6 +269,10 @@ public class ClusteringBatchService {
         active.setActiveTagRunId(runId);
         active.setUpdatedAt(now);
         groupActiveRunRepository.save(active);
+
+        if (previousRunId != null && !previousRunId.equals(runId)) {
+            tempLinkRepository.deleteByRunId(previousRunId);
+        }
 
         eventPublisher.publishEvent(new ClusteringStatusChangedEvent(
                 groupId,

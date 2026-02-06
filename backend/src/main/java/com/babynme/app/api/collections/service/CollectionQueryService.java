@@ -142,9 +142,6 @@ public class CollectionQueryService {
         }
 
         List<UUID> keywordIds = clusterMemberRepository.findKeywordIdsByClusterId(cluster.getClusterId());
-        if (keywordIds.isEmpty()) {
-            return new CollectionMediaResponse(List.of(), null);
-        }
 
         OffsetDateTime cursorTakenAt = null;
         UUID cursorMediaId = null;
@@ -155,20 +152,45 @@ public class CollectionQueryService {
         }
 
         List<MediaItemEntity> page;
+        boolean hasKeywords = !keywordIds.isEmpty();
         if (cursorTakenAt == null || cursorMediaId == null) {
-            page = mediaItemRepository.findPageByKeywordIds(
-                    groupId,
-                    keywordIds,
-                    PageRequest.of(0, PAGE_SIZE)
-            );
+            if (hasKeywords) {
+                page = mediaItemRepository.findPageByKeywordIdsOrTempCluster(
+                        groupId,
+                        keywordIds,
+                        cluster.getClusterId(),
+                        activeTagRunId,
+                        PageRequest.of(0, PAGE_SIZE)
+                );
+            } else {
+                page = mediaItemRepository.findPageByTempCluster(
+                        groupId,
+                        cluster.getClusterId(),
+                        activeTagRunId,
+                        PageRequest.of(0, PAGE_SIZE)
+                );
+            }
         } else {
-            page = mediaItemRepository.findPageByKeywordIds(
-                    groupId,
-                    keywordIds,
-                    cursorTakenAt,
-                    cursorMediaId,
-                    PageRequest.of(0, PAGE_SIZE)
-            );
+            if (hasKeywords) {
+                page = mediaItemRepository.findPageByKeywordIdsOrTempCluster(
+                        groupId,
+                        keywordIds,
+                        cluster.getClusterId(),
+                        activeTagRunId,
+                        cursorTakenAt,
+                        cursorMediaId,
+                        PageRequest.of(0, PAGE_SIZE)
+                );
+            } else {
+                page = mediaItemRepository.findPageByTempCluster(
+                        groupId,
+                        cluster.getClusterId(),
+                        activeTagRunId,
+                        cursorTakenAt,
+                        cursorMediaId,
+                        PageRequest.of(0, PAGE_SIZE)
+                );
+            }
         }
 
         Map<UUID, MediaSideUrls> sideUrls = loadSideUrls(page);

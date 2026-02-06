@@ -2,6 +2,7 @@ package com.babynme.app.domain.media.repository;
 
 import com.babynme.app.domain.media.entity.MediaItemEntity;
 import com.babynme.app.domain.baby.entity.BabyMediaEntity;
+import com.babynme.app.domain.cluster.entity.MediaClusterTempLinkEntity;
 import com.babynme.app.domain.keyword.entity.MediaKeywordEntity;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -72,6 +73,92 @@ public interface MediaItemRepository extends JpaRepository<MediaItemEntity, UUID
     List<MediaItemEntity> findPageByKeywordIds(
             @Param("groupId") UUID groupId,
             @Param("keywordIds") Collection<UUID> keywordIds,
+            Pageable pageable
+    );
+
+    @Query("""
+        select distinct m from MediaItemEntity m
+        left join MediaKeywordEntity mk on mk.mediaId = m.mediaId
+        left join MediaClusterTempLinkEntity t on t.mediaId = m.mediaId
+        where m.groupId = :groupId
+          and m.deletedAt is null
+          and (
+            mk.keywordId in :keywordIds
+            or (t.clusterId = :clusterId and t.runId = :runId)
+          )
+          and (
+            :cursorTakenAt is null
+            or m.takenAt < :cursorTakenAt
+            or (m.takenAt = :cursorTakenAt and m.mediaId < :cursorMediaId)
+          )
+        order by m.takenAt desc, m.mediaId desc
+        """)
+    List<MediaItemEntity> findPageByKeywordIdsOrTempCluster(
+            @Param("groupId") UUID groupId,
+            @Param("keywordIds") Collection<UUID> keywordIds,
+            @Param("clusterId") UUID clusterId,
+            @Param("runId") UUID runId,
+            @Param("cursorTakenAt") OffsetDateTime cursorTakenAt,
+            @Param("cursorMediaId") UUID cursorMediaId,
+            Pageable pageable
+    );
+
+    @Query("""
+        select distinct m from MediaItemEntity m
+        left join MediaKeywordEntity mk on mk.mediaId = m.mediaId
+        left join MediaClusterTempLinkEntity t on t.mediaId = m.mediaId
+        where m.groupId = :groupId
+          and m.deletedAt is null
+          and (
+            mk.keywordId in :keywordIds
+            or (t.clusterId = :clusterId and t.runId = :runId)
+          )
+        order by m.takenAt desc, m.mediaId desc
+        """)
+    List<MediaItemEntity> findPageByKeywordIdsOrTempCluster(
+            @Param("groupId") UUID groupId,
+            @Param("keywordIds") Collection<UUID> keywordIds,
+            @Param("clusterId") UUID clusterId,
+            @Param("runId") UUID runId,
+            Pageable pageable
+    );
+
+    @Query("""
+        select distinct m from MediaItemEntity m
+        join MediaClusterTempLinkEntity t on t.mediaId = m.mediaId
+        where m.groupId = :groupId
+          and m.deletedAt is null
+          and t.clusterId = :clusterId
+          and t.runId = :runId
+          and (
+            :cursorTakenAt is null
+            or m.takenAt < :cursorTakenAt
+            or (m.takenAt = :cursorTakenAt and m.mediaId < :cursorMediaId)
+          )
+        order by m.takenAt desc, m.mediaId desc
+        """)
+    List<MediaItemEntity> findPageByTempCluster(
+            @Param("groupId") UUID groupId,
+            @Param("clusterId") UUID clusterId,
+            @Param("runId") UUID runId,
+            @Param("cursorTakenAt") OffsetDateTime cursorTakenAt,
+            @Param("cursorMediaId") UUID cursorMediaId,
+            Pageable pageable
+    );
+
+    @Query("""
+        select distinct m from MediaItemEntity m
+        join MediaClusterTempLinkEntity t on t.mediaId = m.mediaId
+        where m.groupId = :groupId
+          and m.deletedAt is null
+          and t.clusterId = :clusterId
+          and t.runId = :runId
+        order by m.takenAt desc, m.mediaId desc
+        """)
+    List<MediaItemEntity> findPageByTempCluster(
+            @Param("groupId") UUID groupId,
+            @Param("clusterId") UUID clusterId,
+            @Param("runId") UUID runId,
             Pageable pageable
     );
     @Query("""
