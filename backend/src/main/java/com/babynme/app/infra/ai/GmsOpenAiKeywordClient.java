@@ -187,7 +187,7 @@ public class GmsOpenAiKeywordClient implements AiKeywordClient {
                         "role", "user",
                         "content",
                         "다음 키워드가 어느 카테고리에 속하는지 알려주세요. "
-                                + "카테고리 종류: 물건, 행동, 기념, 의상, 장소. "
+                                + "카테고리 종류: 물건, 행동, 의상, 장소, 분위기. "
                                 + "키워드: \"" + keyword + "\". "
                                 + "오직 카테고리 이름 하나만 응답해주세요."
                 )

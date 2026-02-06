@@ -83,15 +83,45 @@ public class CollectionQueryService {
             return new CollectionsResponse(List.of());
         }
 
+        int safeLimit = Math.max(limit, 1);
+        int fetchSize = safeLimit * 5;
         List<ClusterEntity> clusters = clusterRepository.findTopByRunIdAndSizeCount(
-                activeTagRunId, 5, PageRequest.of(0, Math.max(limit, 1))
+                activeTagRunId, 5, PageRequest.of(0, fetchSize)
         );
         if (clusters.isEmpty()) {
             return new CollectionsResponse(List.of());
         }
 
-        List<UUID> keywordIds = new ArrayList<>();
+        List<ClusterEntity> selected = new ArrayList<>();
+        Map<UUID, ClusterEntity> pickedByCategory = new HashMap<>();
         for (ClusterEntity cluster : clusters) {
+            if (selected.size() >= safeLimit) {
+                break;
+            }
+            UUID categoryId = cluster.getCategory() != null ? cluster.getCategory().getCategoryId() : null;
+            if (pickedByCategory.containsKey(categoryId)) {
+                continue;
+            }
+            pickedByCategory.put(categoryId, cluster);
+            selected.add(cluster);
+            if (selected.size() >= 6) {
+                break;
+            }
+        }
+        if (selected.size() < safeLimit) {
+            for (ClusterEntity cluster : clusters) {
+                if (selected.size() >= safeLimit) {
+                    break;
+                }
+                if (selected.contains(cluster)) {
+                    continue;
+                }
+                selected.add(cluster);
+            }
+        }
+
+        List<UUID> keywordIds = new ArrayList<>();
+        for (ClusterEntity cluster : selected) {
             if (cluster.getCanonicalTagId() != null) {
                 keywordIds.add(cluster.getCanonicalTagId());
             }
@@ -104,7 +134,7 @@ public class CollectionQueryService {
         }
 
         List<CollectionKeywordResponse> responses = new ArrayList<>();
-        for (ClusterEntity cluster : clusters) {
+        for (ClusterEntity cluster : selected) {
             KeywordEntity keyword = keywordMap.get(cluster.getCanonicalTagId());
             if (keyword == null) {
                 continue;
