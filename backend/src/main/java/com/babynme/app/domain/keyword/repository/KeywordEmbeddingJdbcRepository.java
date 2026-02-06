@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,6 +33,22 @@ public class KeywordEmbeddingJdbcRepository {
                 .addValue("groupId", groupId)
                 .addValue("modelId", modelId)
                 .addValue("since", since);
+        return jdbcTemplate.query(sql, params, (rs, rowNum) -> mapRow(rs));
+    }
+
+    public List<KeywordEmbeddingRow> loadEmbeddingsByKeywordIds(long modelId, Collection<UUID> keywordIds) {
+        if (keywordIds == null || keywordIds.isEmpty()) {
+            return List.of();
+        }
+        String sql = """
+            select ke.keyword_id, ke.vector::text as embedding_text
+            from public.keyword_embeddings ke
+            where ke.model_id = :modelId
+              and ke.keyword_id in (:keywordIds)
+            """;
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("modelId", modelId)
+                .addValue("keywordIds", keywordIds);
         return jdbcTemplate.query(sql, params, (rs, rowNum) -> mapRow(rs));
     }
 

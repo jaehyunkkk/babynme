@@ -1,5 +1,6 @@
 package com.babynme.app.api.ai.service;
 
+import com.babynme.app.api.collections.service.TempClusterLinkService;
 import com.babynme.app.domain.keyword.entity.KeywordEntity;
 import com.babynme.app.infra.ai.AiKeywordClient;
 import org.slf4j.Logger;
@@ -15,13 +16,16 @@ public class CaptionKeywordService {
     private final AiKeywordClient aiKeywordClient;
     private final KeywordPersistenceService persistenceService;
     private final EmbeddingService embeddingService;
+    private final TempClusterLinkService tempClusterLinkService;
 
     public CaptionKeywordService(AiKeywordClient aiKeywordClient,
                                  KeywordPersistenceService persistenceService,
-                                 EmbeddingService embeddingService) {
+                                 EmbeddingService embeddingService,
+                                 TempClusterLinkService tempClusterLinkService) {
         this.aiKeywordClient = aiKeywordClient;
         this.persistenceService = persistenceService;
         this.embeddingService = embeddingService;
+        this.tempClusterLinkService = tempClusterLinkService;
     }
 
     public void analyze(UUID groupId, UUID mediaId, String caption) {
@@ -38,5 +42,7 @@ public class CaptionKeywordService {
         for (KeywordEntity keyword : keywords) {
             embeddingService.generateAndSaveEmbedding(keyword);
         }
+
+        tempClusterLinkService.upsertTempClusterLink(groupId, mediaId);
     }
 }
