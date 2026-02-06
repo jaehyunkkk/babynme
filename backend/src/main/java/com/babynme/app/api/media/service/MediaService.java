@@ -12,6 +12,7 @@ import com.babynme.app.api.media.dto.MediaBatchResponse;
 import com.babynme.app.api.media.dto.MediaCaptionRequest;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
+import com.babynme.app.api.media.dto.MediaDateUpdateRequest;
 import com.babynme.app.api.media.event.FaceRecognitionNeededEvent;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
@@ -323,6 +324,19 @@ public class MediaService {
         item.setCaption(req.caption());
         item.setUpdatedAt(OffsetDateTime.now());
         aiEnqueueService.enqueueCaptionAnalysis(groupId, mediaId, req.caption());
+    }
+
+    public void updateTakenAt(UUID groupId, UUID userId, UUID mediaId, MediaDateUpdateRequest req) {
+        groupAccessService.ensureWriteMember(groupId, userId);
+
+        if (req == null || req.takenAt() == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "takenAt is required");
+        }
+
+        MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
+        item.setTakenAt(req.takenAt());
+        item.setUpdatedAt(OffsetDateTime.now());
     }
 
     public void deleteMedia(UUID groupId, UUID userId, UUID mediaId) {

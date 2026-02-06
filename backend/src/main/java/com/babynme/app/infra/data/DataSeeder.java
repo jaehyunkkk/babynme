@@ -16,7 +16,7 @@ public class DataSeeder implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
-        List<String> categories = List.of("물건", "음식", "기념", "여행", "인물", "미분류");
+        List<String> categories = List.of("물건", "행동", "의상", "장소", "분위기", "미분류");
         for (String categoryName : categories) {
             if (categoryRepository.findByName(categoryName).isEmpty()) {
                 CategoryEntity category = new CategoryEntity();

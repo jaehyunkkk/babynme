@@ -3,6 +3,7 @@ package com.babynme.app.api.media;
 import com.babynme.app.api.media.dto.MediaAlbumResponse;
 import com.babynme.app.api.media.dto.MediaBatchResponse;
 import com.babynme.app.api.media.dto.MediaCaptionRequest;
+import com.babynme.app.api.media.dto.MediaDateUpdateRequest;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.service.MediaService;
 import com.babynme.app.config.security.CustomUserPrincipal;
@@ -68,6 +69,14 @@ public class MediaController {
                               @RequestBody MediaCaptionRequest req,
                               @AuthenticationPrincipal CustomUserPrincipal principal) {
         mediaService.updateCaption(groupId, principal.getUserId(), mediaId, req);
+    }
+
+    @PutMapping("/groups/{groupId}/media/{mediaId}/taken-at")
+    public void updateTakenAt(@PathVariable UUID groupId,
+                              @PathVariable UUID mediaId,
+                              @RequestBody MediaDateUpdateRequest req,
+                              @AuthenticationPrincipal CustomUserPrincipal principal) {
+        mediaService.updateTakenAt(groupId, principal.getUserId(), mediaId, req);
     }
 
     @DeleteMapping("/groups/{groupId}/media/{mediaId}")
