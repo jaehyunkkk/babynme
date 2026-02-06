@@ -3,7 +3,7 @@ import { Container, Button, Nav, Tab, Alert } from 'react-bootstrap';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getBabies, createBaby, updateBaby, getBabyPhotos } from '../api/baby';
-import { getAlbums, uploadMediaBatch, getMediaDetail, updateCaption, deleteMedia } from '../api/media';
+import { getAlbums, uploadMediaBatch, getMediaDetail, updateCaption, updateTakenAt, deleteMedia } from '../api/media';
 import { getInviteCodes, getGroupMembers, updateGroup, leaveGroup, getMyGroup } from '../api/group';
 import { getCollections, getCollectionMedia } from '../api/collections';
 import { runTagClustering } from '../api/batch';
@@ -66,6 +66,7 @@ const GroupDetail = () => {
   const [takenAt, setTakenAt] = useState(new Date());
   const [mediaDetail, setMediaDetail] = useState(null);
   const [mediaCaption, setMediaCaption] = useState('');
+  const [mediaTakenAt, setMediaTakenAt] = useState(new Date());
 
   const [groupName, setGroupName] = useState('');
   const [groupRelation, setGroupRelation] = useState('MOTHER');
@@ -288,6 +289,7 @@ const GroupDetail = () => {
       const res = await getMediaDetail(groupId, mediaId);
       setMediaDetail(res.data);
       setMediaCaption(res.data.caption || '');
+      setMediaTakenAt(res.data.takenAt ? new Date(res.data.takenAt) : new Date());
       setShowMediaDetailModal(true);
     } catch (err) {
       setAlert('미디어 상세를 불러오는데 실패했습니다.');
@@ -302,6 +304,17 @@ const GroupDetail = () => {
       fetchData();
     } catch (err) {
       setAlert('캡션 수정에 실패했습니다.');
+    }
+  };
+
+  const handleMediaTakenAtUpdate = async () => {
+    if (!mediaDetail || !mediaTakenAt) return;
+    try {
+      await updateTakenAt(groupId, mediaDetail.mediaId, mediaTakenAt.toISOString());
+      setMediaDetail({ ...mediaDetail, takenAt: mediaTakenAt.toISOString() });
+      fetchData();
+    } catch (err) {
+      setAlert('??짜 ?섏젙???ㅽ뙣?덉뒿?덈떎.');
     }
   };
 
@@ -506,7 +519,10 @@ const GroupDetail = () => {
         mediaDetail={mediaDetail}
         mediaCaption={mediaCaption}
         setMediaCaption={setMediaCaption}
+        mediaTakenAt={mediaTakenAt}
+        setMediaTakenAt={setMediaTakenAt}
         handleMediaCaptionUpdate={handleMediaCaptionUpdate}
+        handleMediaTakenAtUpdate={handleMediaTakenAtUpdate}
         handleMediaDelete={handleMediaDelete}
       />
 
