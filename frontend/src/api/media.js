@@ -16,6 +16,17 @@ export const updateCaption = (groupId, mediaId, caption) => api.put(`/groups/${g
 
 export const updateTakenAt = (groupId, mediaId, takenAt) => api.put(`/groups/${groupId}/media/${mediaId}/taken-at`, { takenAt });
 
+export const updateMediaFiles = (groupId, mediaId, frontFile, rearFile) => {
+  const data = new FormData();
+  if (frontFile) data.append('front', frontFile);
+  if (rearFile) data.append('rear', rearFile);
+  const headers = { 'Content-Type': 'multipart/form-data' };
+  return api.put(`/groups/${groupId}/media/${mediaId}/files`, data, { headers });
+};
+
+export const updateUploader = (groupId, mediaId, userId) =>
+  api.put(`/groups/${groupId}/media/${mediaId}/uploader`, { userId });
+
 export const deleteMedia = (groupId, mediaId) => api.delete(`/groups/${groupId}/media/${mediaId}`);
 
 export const regenerateThumbnails = (groupId) => api.post(`/groups/${groupId}/media/regenerate-thumbnails`);

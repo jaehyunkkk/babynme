@@ -13,7 +13,9 @@ import com.babynme.app.api.media.dto.MediaCaptionRequest;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
 import com.babynme.app.api.media.dto.MediaUserSummary;
 import com.babynme.app.api.media.dto.MediaDateUpdateRequest;
+import com.babynme.app.api.media.dto.MediaUploaderUpdateRequest;
 import com.babynme.app.api.media.event.FaceRecognitionNeededEvent;
+import com.babynme.app.domain.group.repository.GroupMemberRepository;
 import com.babynme.app.domain.idempotency.entity.IdempotencyRequestEntity;
 import com.babynme.app.domain.idempotency.repository.IdempotencyRequestRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
@@ -71,6 +73,7 @@ public class MediaService {
     private final MediaItemRepository mediaItemRepository;
     private final MediaFileRepository mediaFileRepository;
     private final UserRepository userRepository;
+    private final GroupMemberRepository groupMemberRepository;
     private final IdempotencyRequestRepository idempotencyRepository;
     private final StorageService storageService;
     private final GroupAccessService groupAccessService;
@@ -81,6 +84,7 @@ public class MediaService {
     public MediaService(MediaItemRepository mediaItemRepository,
                         MediaFileRepository mediaFileRepository,
                         UserRepository userRepository,
+                        GroupMemberRepository groupMemberRepository,
                         IdempotencyRequestRepository idempotencyRepository,
                         StorageService storageService,
                         GroupAccessService groupAccessService,
@@ -90,6 +94,7 @@ public class MediaService {
         this.mediaItemRepository = mediaItemRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.userRepository = userRepository;
+        this.groupMemberRepository = groupMemberRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.storageService = storageService;
         this.groupAccessService = groupAccessService;
@@ -337,6 +342,119 @@ public class MediaService {
                 .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
         item.setTakenAt(req.takenAt());
         item.setUpdatedAt(OffsetDateTime.now());
+    }
+
+    public void updateUploader(UUID groupId, UUID userId, UUID mediaId, MediaUploaderUpdateRequest req) {
+        groupAccessService.ensureWriteMember(groupId, userId);
+
+        if (req == null || req.userId() == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "userId is required");
+        }
+
+        userRepository.findByUserIdAndDeletedAtIsNull(req.userId())
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "User not found"));
+
+        boolean isMember = groupMemberRepository.findByGroupGroupIdAndUserUserId(groupId, req.userId()).isPresent();
+        if (!isMember) {
+            throw new ResponseStatusException(BAD_REQUEST, "User is not a member of the group");
+        }
+
+        MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
+        item.setUserId(req.userId());
+        item.setUpdatedAt(OffsetDateTime.now());
+    }
+
+    public void updateMediaFiles(UUID groupId,
+                                 UUID userId,
+                                 UUID mediaId,
+                                 MultipartFile frontFile,
+                                 MultipartFile rearFile) {
+        groupAccessService.ensureWriteMember(groupId, userId);
+
+        boolean frontProvided = frontFile != null;
+        boolean rearProvided = rearFile != null;
+        if (!frontProvided && !rearProvided) {
+            throw new ResponseStatusException(BAD_REQUEST, "front or rear file is required");
+        }
+        if (frontProvided && frontFile.isEmpty()) {
+            throw new ResponseStatusException(BAD_REQUEST, "front file is empty");
+        }
+        if (rearProvided && rearFile.isEmpty()) {
+            throw new ResponseStatusException(BAD_REQUEST, "rear file is empty");
+        }
+
+        MediaItemEntity item = mediaItemRepository.findByMediaIdAndGroupIdAndDeletedAtIsNull(mediaId, groupId)
+                .orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "Media not found"));
+
+        OffsetDateTime now = OffsetDateTime.now();
+        List<MediaFileEntity> files = mediaFileRepository.findByMediaId(mediaId);
+        MediaFileEntity frontEntity = null;
+        MediaFileEntity rearEntity = null;
+        for (MediaFileEntity file : files) {
+            if (file == null || file.getVariant() == null) {
+                continue;
+            }
+            if ("FRONT".equalsIgnoreCase(file.getVariant())) {
+                frontEntity = file;
+            } else if ("REAR".equalsIgnoreCase(file.getVariant())) {
+                rearEntity = file;
+            }
+        }
+
+        UploadOutcome frontOutcome = null;
+        UploadOutcome rearOutcome = null;
+        if (frontProvided) {
+            frontOutcome = uploadFile(groupId, mediaId, "front", frontFile, true);
+            if (!"SUCCESS".equals(frontOutcome.status)) {
+                throw new ResponseStatusException(BAD_REQUEST, "front file upload failed");
+            }
+        }
+        if (rearProvided) {
+            rearOutcome = uploadFile(groupId, mediaId, "rear", rearFile, true);
+            if (!"SUCCESS".equals(rearOutcome.status)) {
+                throw new ResponseStatusException(BAD_REQUEST, "rear file upload failed");
+            }
+        }
+
+        if (frontOutcome != null) {
+            if (frontEntity != null) {
+                deleteStorageKeys(frontEntity.getStorageUrl(), frontEntity.getThumbUrl());
+                frontEntity.setStorageUrl(frontOutcome.key);
+                frontEntity.setThumbUrl(frontOutcome.thumbKey);
+                frontEntity.setUpdatedAt(now);
+                mediaFileRepository.save(frontEntity);
+            } else {
+                mediaFileRepository.save(buildMediaFile(mediaId, "FRONT", frontOutcome.key, frontOutcome.thumbKey, now));
+            }
+        }
+
+        if (rearOutcome != null) {
+            if (rearEntity != null) {
+                deleteStorageKeys(rearEntity.getStorageUrl(), rearEntity.getThumbUrl());
+                rearEntity.setStorageUrl(rearOutcome.key);
+                rearEntity.setThumbUrl(rearOutcome.thumbKey);
+                rearEntity.setUpdatedAt(now);
+                mediaFileRepository.save(rearEntity);
+            } else {
+                deleteStorageKeys(item.getStorageUrl(), item.getThumbUrl());
+                mediaFileRepository.save(buildMediaFile(mediaId, "REAR", rearOutcome.key, rearOutcome.thumbKey, now));
+            }
+        }
+
+        String frontKey = frontOutcome != null ? frontOutcome.key : (frontEntity != null ? frontEntity.getStorageUrl() : null);
+        String frontThumbKey = frontOutcome != null ? frontOutcome.thumbKey : (frontEntity != null ? frontEntity.getThumbUrl() : null);
+        String rearKey = rearOutcome != null ? rearOutcome.key : (rearEntity != null ? rearEntity.getStorageUrl() : item.getStorageUrl());
+        String rearThumbKey = rearOutcome != null ? rearOutcome.thumbKey : (rearEntity != null ? rearEntity.getThumbUrl() : item.getThumbUrl());
+
+        String representativeKey = rearKey != null ? rearKey : frontKey;
+        String representativeThumbKey = rearThumbKey != null ? rearThumbKey : frontThumbKey;
+
+        item.setStorageUrl(representativeKey);
+        item.setThumbUrl(representativeThumbKey);
+        item.setCameraFacing(resolveCameraFacingForUpdate(frontKey != null, rearKey != null));
+        item.setUpdatedAt(now);
+        mediaItemRepository.save(item);
     }
 
     public void deleteMedia(UUID groupId, UUID userId, UUID mediaId) {
@@ -676,6 +794,19 @@ public class MediaService {
         return "UNKNOWN";
     }
 
+    private static String resolveCameraFacingForUpdate(boolean hasFront, boolean hasRear) {
+        if (hasFront && hasRear) {
+            return "DUAL";
+        }
+        if (hasFront) {
+            return "FRONT";
+        }
+        if (hasRear) {
+            return "REAR";
+        }
+        return "UNKNOWN";
+    }
+
     private static String fileExtension(String originalFilename) {
         if (originalFilename == null) {
             return ".bin";
@@ -715,4 +846,20 @@ public class MediaService {
     private record Cursor(OffsetDateTime takenAt, UUID mediaId) {}
 
     private record MediaBatchRequest(List<MediaBatchItemRequest> items) {}
+
+    private void deleteStorageKeys(String... keys) {
+        if (keys == null) {
+            return;
+        }
+        for (String key : keys) {
+            if (key == null || key.isBlank()) {
+                continue;
+            }
+            try {
+                storageService.delete(key);
+            } catch (Exception e) {
+                log.warn("Failed to delete storage key: {}", key, e);
+            }
+        }
+    }
 }

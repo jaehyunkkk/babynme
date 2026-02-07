@@ -5,6 +5,7 @@ import com.babynme.app.api.media.dto.MediaBatchResponse;
 import com.babynme.app.api.media.dto.MediaCaptionRequest;
 import com.babynme.app.api.media.dto.MediaDateUpdateRequest;
 import com.babynme.app.api.media.dto.MediaDetailResponse;
+import com.babynme.app.api.media.dto.MediaUploaderUpdateRequest;
 import com.babynme.app.api.media.service.MediaService;
 import com.babynme.app.config.security.CustomUserPrincipal;
 import org.springframework.http.HttpStatus;
@@ -77,6 +78,23 @@ public class MediaController {
                               @RequestBody MediaDateUpdateRequest req,
                               @AuthenticationPrincipal CustomUserPrincipal principal) {
         mediaService.updateTakenAt(groupId, principal.getUserId(), mediaId, req);
+    }
+
+    @PutMapping(value = "/groups/{groupId}/media/{mediaId}/files", consumes = "multipart/form-data")
+    public void updateMediaFiles(@PathVariable UUID groupId,
+                                 @PathVariable UUID mediaId,
+                                 @RequestPart(value = "front", required = false) MultipartFile frontFile,
+                                 @RequestPart(value = "rear", required = false) MultipartFile rearFile,
+                                 @AuthenticationPrincipal CustomUserPrincipal principal) {
+        mediaService.updateMediaFiles(groupId, principal.getUserId(), mediaId, frontFile, rearFile);
+    }
+
+    @PutMapping("/groups/{groupId}/media/{mediaId}/uploader")
+    public void updateUploader(@PathVariable UUID groupId,
+                               @PathVariable UUID mediaId,
+                               @RequestBody MediaUploaderUpdateRequest req,
+                               @AuthenticationPrincipal CustomUserPrincipal principal) {
+        mediaService.updateUploader(groupId, principal.getUserId(), mediaId, req);
     }
 
     @DeleteMapping("/groups/{groupId}/media/{mediaId}")
