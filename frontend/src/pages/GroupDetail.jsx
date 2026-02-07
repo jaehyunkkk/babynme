@@ -3,7 +3,7 @@ import { Container, Button, Nav, Tab, Alert } from 'react-bootstrap';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getBabies, createBaby, updateBaby, getBabyPhotos } from '../api/baby';
-import { getAlbums, uploadMediaBatch, getMediaDetail, updateCaption, updateTakenAt, deleteMedia } from '../api/media';
+import { getAlbums, uploadMediaBatch, getMediaDetail, updateCaption, updateTakenAt, updateMediaFiles, updateUploader, deleteMedia } from '../api/media';
 import { getInviteCodes, getGroupMembers, updateGroup, leaveGroup, getMyGroup } from '../api/group';
 import { getCollections, getCollectionMedia } from '../api/collections';
 import { runTagClustering } from '../api/batch';
@@ -67,6 +67,9 @@ const GroupDetail = () => {
   const [mediaDetail, setMediaDetail] = useState(null);
   const [mediaCaption, setMediaCaption] = useState('');
   const [mediaTakenAt, setMediaTakenAt] = useState(new Date());
+  const [mediaFrontFile, setMediaFrontFile] = useState(null);
+  const [mediaRearFile, setMediaRearFile] = useState(null);
+  const [mediaUploaderId, setMediaUploaderId] = useState('');
 
   const [groupName, setGroupName] = useState('');
   const [groupRelation, setGroupRelation] = useState('MOTHER');
@@ -290,6 +293,9 @@ const GroupDetail = () => {
       setMediaDetail(res.data);
       setMediaCaption(res.data.caption || '');
       setMediaTakenAt(res.data.takenAt ? new Date(res.data.takenAt) : new Date());
+      setMediaFrontFile(null);
+      setMediaRearFile(null);
+      setMediaUploaderId(res.data.uploadedBy?.userId || '');
       setShowMediaDetailModal(true);
     } catch (err) {
       setAlert('미디어 상세를 불러오는데 실패했습니다.');
@@ -315,6 +321,38 @@ const GroupDetail = () => {
       fetchData();
     } catch (err) {
       setAlert('??짜 ?섏젙???ㅽ뙣?덉뒿?덈떎.');
+    }
+  };
+
+  const handleMediaFilesUpdate = async () => {
+    if (!mediaDetail) return;
+    if (!mediaFrontFile && !mediaRearFile) {
+      setAlert('전면 또는 후면 사진 중 하나 이상을 선택해야 합니다.');
+      return;
+    }
+    try {
+      await updateMediaFiles(groupId, mediaDetail.mediaId, mediaFrontFile, mediaRearFile);
+      const res = await getMediaDetail(groupId, mediaDetail.mediaId);
+      setMediaDetail(res.data);
+      setMediaFrontFile(null);
+      setMediaRearFile(null);
+      setMediaUploaderId(res.data.uploadedBy?.userId || '');
+      fetchData();
+    } catch (err) {
+      setAlert('사진 변경에 실패했습니다.');
+    }
+  };
+
+  const handleMediaUploaderUpdate = async () => {
+    if (!mediaDetail || !mediaUploaderId) return;
+    try {
+      await updateUploader(groupId, mediaDetail.mediaId, mediaUploaderId);
+      const res = await getMediaDetail(groupId, mediaDetail.mediaId);
+      setMediaDetail(res.data);
+      setMediaUploaderId(res.data.uploadedBy?.userId || '');
+      fetchData();
+    } catch (err) {
+      setAlert('업로더 변경에 실패했습니다.');
     }
   };
 
@@ -521,8 +559,17 @@ const GroupDetail = () => {
         setMediaCaption={setMediaCaption}
         mediaTakenAt={mediaTakenAt}
         setMediaTakenAt={setMediaTakenAt}
+        mediaFrontFile={mediaFrontFile}
+        setMediaFrontFile={setMediaFrontFile}
+        mediaRearFile={mediaRearFile}
+        setMediaRearFile={setMediaRearFile}
+        members={members}
+        mediaUploaderId={mediaUploaderId}
+        setMediaUploaderId={setMediaUploaderId}
         handleMediaCaptionUpdate={handleMediaCaptionUpdate}
         handleMediaTakenAtUpdate={handleMediaTakenAtUpdate}
+        handleMediaFilesUpdate={handleMediaFilesUpdate}
+        handleMediaUploaderUpdate={handleMediaUploaderUpdate}
         handleMediaDelete={handleMediaDelete}
       />
 
