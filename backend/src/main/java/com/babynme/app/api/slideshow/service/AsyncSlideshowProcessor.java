@@ -126,89 +126,81 @@ public class AsyncSlideshowProcessor {
 
             File outputFile = new File(tempDir.toFile(), "output.mp4");
             String ffmpegPath = new MyFFMPEGLocator().getExecutablePath();
-
             // Probe intro video dimensions
             int[] dim = getMediaDimensions(ffmpegPath, introFile);
             int width = dim[0];
             int height = dim[1];
             log.info("Probed intro video dimensions: {}x{}", width, height);
-
             // Probe intro video duration
             double introDuration = getMediaDuration(ffmpegPath, introFile);
             log.info("Probed intro video duration: {}s", introDuration);
-
+            // --- Pre-process Images (Normalize Size & Orientation) ---
+            List<String> normalizedImagePaths = new ArrayList<>();
+            for (int i = 0; i < imageFilePaths.size(); i++) {
+                File rawFile = new File(imageFilePaths.get(i));
+                File normFile = new File(tempDir.toFile(), "norm_" + i + ".jpg");
+                try {
+                    normalizeImage(ffmpegPath, rawFile, normFile, width, height);
+                    normalizedImagePaths.add(normFile.getAbsolutePath());
+                } catch (Exception e) {
+                    log.error("Failed to normalize image {}", rawFile.getName(), e);
+                }
+            }
+            if (normalizedImagePaths.isEmpty()) {
+                throw new RuntimeException("No images successfully processed");
+            }
             List<String> command = new ArrayList<>();
             command.add(ffmpegPath);
-
             final int duration = 3;
             final int transitionDuration = 1;
-
             // Input 0: Intro Video
             command.add("-i");
             command.add(introFile.getAbsolutePath());
-
             // Input 1: BGM (looped)
             command.add("-stream_loop");
             command.add("-1");
             command.add("-i");
             command.add(bgmFile.getAbsolutePath());
-
-            // Input 2+: Images
-            for (String path : imageFilePaths) {
+            // Input 2+: Normalized Images
+            for (String path : normalizedImagePaths) {
                 command.add("-loop");
                 command.add("1");
+                command.add("-noautorotate");
                 command.add("-t");
                 command.add(String.valueOf(duration));
                 command.add("-i");
                 command.add(path);
             }
-
             StringBuilder filterComplex = new StringBuilder();
-
             // Prepare Intro [v_intro]
-            // Scale to detected width/height, force SAR 1, FPS 25
             filterComplex.append("[0:v]scale=").append(width).append(":").append(height)
                     .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(":").append(height)
                     .append(":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v_intro];");
-
-                        // Process Images (Indices start from 2)
-                        for (int i = 0; i < imageFilePaths.size(); i++) {
-                            int inputIndex = i + 2;
-
-                            filterComplex.append("[").append(inputIndex).append(":v]scale=").append(width).append(":").append(height)
-                                    .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(":").append(height)
-                                    .append(": (ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v_img").append(i).append("];");
-                        }
-
-            // Chain transitions for slideshow (Intro -> Img0 -> Img1 ...)
+            // Process Images (already normalized)
+            for (int i = 0; i < normalizedImagePaths.size(); i++) {
+                int inputIndex = i + 2;
+                filterComplex.append("[").append(inputIndex).append(":v]fps=25,format=yuv420p[v_img").append(i).append("];");
+            }
+            // Chain transitions
             String lastStream = "v_intro";
-            // First transition happens at end of intro minus overlap
             double currentOffset = introDuration - transitionDuration;
-
-            for (int i = 0; i < imageFilePaths.size(); i++) {
+            for (int i = 0; i < normalizedImagePaths.size(); i++) {
                 String outStream = "v_mix" + i;
                 filterComplex.append("[").append(lastStream).append("][v_img").append(i)
                         .append("]xfade=transition=fade:duration=").append(transitionDuration)
                         .append(":offset=").append(currentOffset)
                         .append("[").append(outStream).append("];");
-
                 lastStream = outStream;
-                // Next transition happens at (current point + image duration - overlap)
                 currentOffset += (duration - transitionDuration);
             }
-
-            // Rename final stream to v_out for mapping
             filterComplex.append("[").append(lastStream).append("]null[v_out]");
-
             command.add("-filter_complex");
             command.add(filterComplex.toString());
-
             // Map Video and Audio
             command.add("-map");
             command.add("[v_out]");
             command.add("-map");
-            command.add("1:a"); // BGM
-
+            command.add("1:a");
             command.add("-c:v");
             command.add("libx264");
             command.add("-threads");
@@ -217,16 +209,13 @@ public class AsyncSlideshowProcessor {
             command.add("yuv420p");
             command.add("-r");
             command.add("25");
-            command.add("-shortest"); // Cut audio to match video length
+            command.add("-shortest");
             command.add("-y");
             command.add(outputFile.getAbsolutePath());
-
             log.info("FFmpeg command: {}", String.join(" ", command));
             ProcessBuilder pb = new ProcessBuilder(command);
-
             pb.redirectErrorStream(true);
             Process process = pb.start();
-
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -237,22 +226,18 @@ public class AsyncSlideshowProcessor {
                     }
                 }
             }
-
             int exitCode = process.waitFor();
             if (exitCode != 0) {
                 throw new RuntimeException("FFmpeg exited with code " + exitCode);
             }
-
             // Upload result
-            // Entity 재조회 (GroupId가 필요하므로)
             SlideshowEntity entity = slideshowRepository.findById(slideshowId).orElseThrow();
             String key = "groups/" + entity.getGroupId() + "/slideshows/" + slideshowId + ".mp4";
             storageService.upload(key, Files.readAllBytes(outputFile.toPath()));
-
             // 3. 상태 업데이트 (COMPLETED)
             entity.setStatus("COMPLETED");
             entity.setResultUrl(key);
-            entity.setResultThumbUrl(slideshowThumbUrl); // Set the slideshow thumbnail
+            entity.setResultThumbUrl(slideshowThumbUrl);
             slideshowRepository.save(entity);
             log.info("Slideshow completed. groupId={}, slideshowId={}", entity.getGroupId(), entity.getSlideshowId());
             eventPublisher.publishEvent(new SlideshowStatusChangedEvent(
@@ -260,7 +245,6 @@ public class AsyncSlideshowProcessor {
                     entity.getSlideshowId(),
                     entity.getStatus()
             ));
-
         } catch (Exception e) {
             log.error("Slideshow processing failed", e);
             updateStatus(slideshowId, "FAILED", null);
@@ -269,6 +253,41 @@ public class AsyncSlideshowProcessor {
             if (tempDir != null) {
                 deleteDirectory(tempDir.toFile());
             }
+        }
+    }
+
+    private void normalizeImage(String ffmpegPath, File inputFile, File outputFile, int width, int height) throws Exception {
+        int orientation = getMediaOrientation(ffmpegPath, inputFile);
+        List<String> command = new ArrayList<>();
+        command.add(ffmpegPath);
+        command.add("-i");
+        command.add(inputFile.getAbsolutePath());
+        StringBuilder vf = new StringBuilder();
+        if (orientation == 3) {
+            vf.append("hflip,vflip,");
+        } else if (orientation == 6) {
+            vf.append("transpose=1,");
+        } else if (orientation == 8) {
+            vf.append("transpose=2,");
+        }
+        vf.append("scale=").append(width).append(":").append(height)
+          .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(":").append(height)
+          .append(":(ow-iw)/2:(oh-ih)/2,setsar=1");
+        command.add("-vf");
+        command.add(vf.toString());
+        command.add("-q:v");
+        command.add("2");
+        command.add("-y");
+        command.add(outputFile.getAbsolutePath());
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            while (reader.readLine() != null) {}
+        }
+        int exitCode = process.waitFor();
+        if (exitCode != 0) {
+            throw new RuntimeException("Image normalization failed for " + inputFile.getName());
         }
     }
 
@@ -329,6 +348,33 @@ public class AsyncSlideshowProcessor {
             log.warn("Failed to probe media dimensions for {}, using default 1920x1080", file.getName());
         }
         return new int[]{width, height};
+    }
+
+    private int getMediaOrientation(String ffmpegPath, File file) {
+        int orientation = 1; // Default Normal
+        try {
+            ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-i", file.getAbsolutePath());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            
+            // Regex to find "Orientation: 6" or similar in metadata
+            Pattern pattern = Pattern.compile("Orientation\\s*:\\s*(\\d+)");
+            
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    Matcher matcher = pattern.matcher(line);
+                    if (matcher.find()) {
+                        orientation = Integer.parseInt(matcher.group(1));
+                        break;
+                    }
+                }
+            }
+            process.waitFor();
+        } catch (Exception e) {
+            log.warn("Failed to probe media orientation for {}, assuming 1", file.getName());
+        }
+        return orientation;
     }
 
     // 상태 변경을 위한 별도 헬퍼 메서드 (트랜잭션 분리 효과)
