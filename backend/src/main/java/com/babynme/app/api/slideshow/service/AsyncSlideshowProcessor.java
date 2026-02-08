@@ -14,10 +14,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-// import org.springframework.transaction.annotation.Transactional; // 제거됨
-
 import ws.schild.jave.process.ffmpeg.DefaultFFMPEGLocator;
 
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.util.StreamUtils;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
@@ -27,6 +29,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class AsyncSlideshowProcessor {
@@ -86,6 +90,19 @@ public class AsyncSlideshowProcessor {
             tempDir = Files.createTempDirectory("slideshow_" + slideshowId);
             List<String> imageFilePaths = new ArrayList<>();
 
+            // 0. 리소스 파일 준비 (Intro & BGM)
+            File introFile = new File(tempDir.toFile(), "intro.mp4");
+            try (InputStream is = new ClassPathResource("assets/slideshow_intro.mp4").getInputStream();
+                 FileOutputStream fos = new FileOutputStream(introFile)) {
+                StreamUtils.copy(is, fos);
+            }
+
+            File bgmFile = new File(tempDir.toFile(), "bgm.mp3");
+            try (InputStream is = new ClassPathResource("assets/slideshow_bgm.mp3").getInputStream();
+                 FileOutputStream fos = new FileOutputStream(bgmFile)) {
+                StreamUtils.copy(is, fos);
+            }
+
             // 2. 이미지 다운로드
             for (SlideshowItemEntity item : items) {
                 MediaItemEntity media = mediaItemRepository.findById(item.getMediaId()).orElse(null);
@@ -110,13 +127,33 @@ public class AsyncSlideshowProcessor {
             File outputFile = new File(tempDir.toFile(), "output.mp4");
             String ffmpegPath = new DefaultFFMPEGLocator().getExecutablePath();
 
+            // Probe intro video dimensions
+            int[] dim = getMediaDimensions(ffmpegPath, introFile);
+            int width = dim[0];
+            int height = dim[1];
+            log.info("Probed intro video dimensions: {}x{}", width, height);
+
+            // Probe intro video duration
+            double introDuration = getMediaDuration(ffmpegPath, introFile);
+            log.info("Probed intro video duration: {}s", introDuration);
+
             List<String> command = new ArrayList<>();
             command.add(ffmpegPath);
 
             final int duration = 3;
             final int transitionDuration = 1;
 
-            // Input 설정
+            // Input 0: Intro Video
+            command.add("-i");
+            command.add(introFile.getAbsolutePath());
+
+            // Input 1: BGM (looped)
+            command.add("-stream_loop");
+            command.add("-1");
+            command.add("-i");
+            command.add(bgmFile.getAbsolutePath());
+
+            // Input 2+: Images
             for (String path : imageFilePaths) {
                 command.add("-loop");
                 command.add("1");
@@ -128,48 +165,57 @@ public class AsyncSlideshowProcessor {
 
             StringBuilder filterComplex = new StringBuilder();
 
-            // Scale and pad
+            // Prepare Intro [v_intro]
+            // Scale to detected width/height, force SAR 1, FPS 25
+            filterComplex.append("[0:v]scale=").append(width).append(":").append(height)
+                    .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(":").append(height)
+                    .append(":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v_intro];");
+
+                        // Process Images (Indices start from 2)
+                        for (int i = 0; i < imageFilePaths.size(); i++) {
+                            int inputIndex = i + 2;
+
+                            filterComplex.append("[").append(inputIndex).append(":v]scale=").append(width).append(":").append(height)
+                                    .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(":").append(height)
+                                    .append(": (ow-iw)/2:(oh-ih)/2,setsar=1,fps=25,format=yuv420p[v_img").append(i).append("];");
+                        }
+
+            // Chain transitions for slideshow (Intro -> Img0 -> Img1 ...)
+            String lastStream = "v_intro";
+            // First transition happens at end of intro minus overlap
+            double currentOffset = introDuration - transitionDuration;
+
             for (int i = 0; i < imageFilePaths.size(); i++) {
-                // setsar=1 추가하여 픽셀 비율 고정
-                filterComplex.append("[").append(i).append(":v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1[v").append(i).append("];");
+                String outStream = "v_mix" + i;
+                filterComplex.append("[").append(lastStream).append("][v_img").append(i)
+                        .append("]xfade=transition=fade:duration=").append(transitionDuration)
+                        .append(":offset=").append(currentOffset)
+                        .append("[").append(outStream).append("];");
+
+                lastStream = outStream;
+                // Next transition happens at (current point + image duration - overlap)
+                currentOffset += (duration - transitionDuration);
             }
 
-            // Chain transitions (로직 수정됨)
-            String lastStream = "v0";
-            // 첫 번째 영상의 유효 길이는 duration과 같음
-            double currentOffset = duration - transitionDuration;
-
-            if (imageFilePaths.size() > 1) {
-                for (int i = 0; i < imageFilePaths.size() - 1; i++) {
-                    String outStream = "out" + i;
-
-                    // offset은 이전 스트림이 끝나는 시점에서 transitionDuration을 뺀 값이어야 함
-                    filterComplex.append("[").append(lastStream).append("][v").append(i + 1)
-                            .append("]xfade=transition=fade:duration=").append(transitionDuration)
-                            .append(":offset=").append(currentOffset)
-                            .append("[").append(outStream).append("];");
-
-                    lastStream = outStream;
-                    // 다음 오프셋 계산: (영상 길이 - 겹치는 시간) 만큼 더해짐
-                    currentOffset += (duration - transitionDuration);
-                }
-            }
-
-            // 마지막 세미콜론 제거 로직
-            if (filterComplex.length() > 0 && filterComplex.charAt(filterComplex.length() - 1) == ';') {
-                filterComplex.setLength(filterComplex.length() - 1);
-            }
+            // Rename final stream to v_out for mapping
+            filterComplex.append("[").append(lastStream).append("]null[v_out]");
 
             command.add("-filter_complex");
             command.add(filterComplex.toString());
+
+            // Map Video and Audio
             command.add("-map");
-            command.add("[" + lastStream + "]");
+            command.add("[v_out]");
+            command.add("-map");
+            command.add("1:a"); // BGM
+
             command.add("-c:v");
             command.add("libx264");
             command.add("-pix_fmt");
             command.add("yuv420p");
             command.add("-r");
             command.add("25");
+            command.add("-shortest"); // Cut audio to match video length
             command.add("-y");
             command.add(outputFile.getAbsolutePath());
 
@@ -182,7 +228,6 @@ public class AsyncSlideshowProcessor {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    // 로그 레벨을 Error에서 Debug로 변경 (FFmpeg 출력은 에러가 아님)
                     log.debug("[FFmpeg] {}", line);
                 }
             }
@@ -219,6 +264,65 @@ public class AsyncSlideshowProcessor {
                 deleteDirectory(tempDir.toFile());
             }
         }
+    }
+
+    private double getMediaDuration(String ffmpegPath, File file) {
+        double duration = 0.0;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-i", file.getAbsolutePath());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+
+            // Regex: Duration: 00:00:08.43, ...
+            Pattern pattern = Pattern.compile("Duration:\\s+(\\d{2}):(\\d{2}):(\\d{2}\\.\\d+)");
+
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    Matcher matcher = pattern.matcher(line);
+                    if (matcher.find()) {
+                        int hours = Integer.parseInt(matcher.group(1));
+                        int minutes = Integer.parseInt(matcher.group(2));
+                        double seconds = Double.parseDouble(matcher.group(3));
+                        duration = hours * 3600 + minutes * 60 + seconds;
+                        break;
+                    }
+                }
+            }
+            process.waitFor();
+        } catch (Exception e) {
+            log.warn("Failed to probe media duration for {}, using default 0.0", file.getName());
+        }
+        return duration;
+    }
+
+    private int[] getMediaDimensions(String ffmpegPath, File file) {
+        int width = 1920; // Default
+        int height = 1080;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-i", file.getAbsolutePath());
+            pb.redirectErrorStream(true);
+            Process process = pb.start();
+            
+            Pattern pattern = Pattern.compile("Video:.*?,\\s*(\\d{2,5})x(\\d{2,5})");
+            
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    Matcher matcher = pattern.matcher(line);
+                    if (matcher.find()) {
+                        width = Integer.parseInt(matcher.group(1));
+                        height = Integer.parseInt(matcher.group(2));
+                        // Break after first match
+                        break;
+                    }
+                }
+            }
+            process.waitFor();
+        } catch (Exception e) {
+            log.warn("Failed to probe media dimensions for {}, using default 1920x1080", file.getName());
+        }
+        return new int[]{width, height};
     }
 
     // 상태 변경을 위한 별도 헬퍼 메서드 (트랜잭션 분리 효과)
