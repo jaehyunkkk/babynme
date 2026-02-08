@@ -125,7 +125,7 @@ public class AsyncSlideshowProcessor {
             }
 
             File outputFile = new File(tempDir.toFile(), "output.mp4");
-            String ffmpegPath = new DefaultFFMPEGLocator().getExecutablePath();
+            String ffmpegPath = new MyFFMPEGLocator().getExecutablePath();
 
             // Probe intro video dimensions
             int[] dim = getMediaDimensions(ffmpegPath, introFile);
