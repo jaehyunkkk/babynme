@@ -16,13 +16,18 @@ RUN ./gradlew dependencies --no-daemon
 COPY src src
 RUN ./gradlew clean bootJar --no-daemon
 
-# 2단계: 실행 스테이지 (용량을 줄이기 위해 JRE 사용 권장, 없을 시 JDK 사용)
+# 2단계: 실행 스테이지
 FROM eclipse-temurin:25-jre
 WORKDIR /backend
+
+# FFmpeg 및 이미지 메타데이터 처리를 위한 jhead 설치
+# apt-get update 후 설치하고, 용량을 줄이기 위해 캐시 파일을 삭제합니다.
+RUN apt-get update && apt-get install -y \
+    ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 
 # 빌드된 jar 파일 복사
 COPY --from=build /backend/build/libs/*.jar app.jar
 
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
-
