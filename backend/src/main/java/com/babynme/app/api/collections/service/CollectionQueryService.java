@@ -11,6 +11,7 @@ import com.babynme.app.domain.cluster.entity.GroupActiveRunEntity;
 import com.babynme.app.domain.cluster.repository.ClusterMemberRepository;
 import com.babynme.app.domain.cluster.repository.ClusterRepository;
 import com.babynme.app.domain.cluster.repository.GroupActiveRunRepository;
+import com.babynme.app.domain.cluster.repository.MediaClusterTempLinkRepository;
 import com.babynme.app.domain.keyword.entity.KeywordEntity;
 import com.babynme.app.domain.keyword.repository.KeywordRepository;
 import com.babynme.app.domain.media.entity.MediaFileEntity;
@@ -46,6 +47,7 @@ public class CollectionQueryService {
     private final ClusterRepository clusterRepository;
     private final ClusterMemberRepository clusterMemberRepository;
     private final KeywordRepository keywordRepository;
+    private final MediaClusterTempLinkRepository tempLinkRepository;
     private final MediaFileRepository mediaFileRepository;
     private final MediaItemRepository mediaItemRepository;
     private final UserRepository userRepository;
@@ -56,6 +58,7 @@ public class CollectionQueryService {
                                   ClusterRepository clusterRepository,
                                   ClusterMemberRepository clusterMemberRepository,
                                   KeywordRepository keywordRepository,
+                                  MediaClusterTempLinkRepository tempLinkRepository,
                                   MediaFileRepository mediaFileRepository,
                                   MediaItemRepository mediaItemRepository,
                                   UserRepository userRepository,
@@ -65,6 +68,7 @@ public class CollectionQueryService {
         this.clusterRepository = clusterRepository;
         this.clusterMemberRepository = clusterMemberRepository;
         this.keywordRepository = keywordRepository;
+        this.tempLinkRepository = tempLinkRepository;
         this.mediaFileRepository = mediaFileRepository;
         this.mediaItemRepository = mediaItemRepository;
         this.userRepository = userRepository;
@@ -92,9 +96,56 @@ public class CollectionQueryService {
             return new CollectionsResponse(List.of());
         }
 
+        List<UUID> keywordIds = new ArrayList<>();
+        for (ClusterEntity cluster : clusters) {
+            if (cluster.getCanonicalTagId() != null) {
+                keywordIds.add(cluster.getCanonicalTagId());
+            }
+        }
+        Map<UUID, KeywordEntity> keywordMap = new HashMap<>();
+        if (!keywordIds.isEmpty()) {
+            for (KeywordEntity keyword : keywordRepository.findAllById(keywordIds)) {
+                keywordMap.put(keyword.getKeywordId(), keyword);
+            }
+        }
+
+        Map<UUID, Integer> tempLinkCounts = new HashMap<>();
+        for (ClusterEntity cluster : clusters) {
+            long count = tempLinkRepository.countDistinctActiveMediaIdsByClusterIdAndRunId(
+                    cluster.getClusterId(),
+                    activeTagRunId
+            );
+            tempLinkCounts.put(cluster.getClusterId(), (int) count);
+        }
+
+        List<ClusterEntity> sorted = new ArrayList<>(clusters);
+        sorted.sort((a, b) -> {
+            int aSize = (a.getSizeCount() == null ? 0 : a.getSizeCount())
+                    + tempLinkCounts.getOrDefault(a.getClusterId(), 0);
+            int bSize = (b.getSizeCount() == null ? 0 : b.getSizeCount())
+                    + tempLinkCounts.getOrDefault(b.getClusterId(), 0);
+            if (aSize != bSize) {
+                return Integer.compare(bSize, aSize);
+            }
+            KeywordEntity aKw = keywordMap.get(a.getCanonicalTagId());
+            KeywordEntity bKw = keywordMap.get(b.getCanonicalTagId());
+            String aVal = aKw != null ? aKw.getValue() : null;
+            String bVal = bKw != null ? bKw.getValue() : null;
+            if (aVal == null && bVal == null) {
+                return 0;
+            }
+            if (aVal == null) {
+                return 1;
+            }
+            if (bVal == null) {
+                return -1;
+            }
+            return aVal.compareTo(bVal);
+        });
+
         List<ClusterEntity> selected = new ArrayList<>();
         Map<UUID, ClusterEntity> pickedByCategory = new HashMap<>();
-        for (ClusterEntity cluster : clusters) {
+        for (ClusterEntity cluster : sorted) {
             if (selected.size() >= safeLimit) {
                 break;
             }
@@ -109,7 +160,7 @@ public class CollectionQueryService {
             }
         }
         if (selected.size() < safeLimit) {
-            for (ClusterEntity cluster : clusters) {
+            for (ClusterEntity cluster : sorted) {
                 if (selected.size() >= safeLimit) {
                     break;
                 }
@@ -117,19 +168,6 @@ public class CollectionQueryService {
                     continue;
                 }
                 selected.add(cluster);
-            }
-        }
-
-        List<UUID> keywordIds = new ArrayList<>();
-        for (ClusterEntity cluster : selected) {
-            if (cluster.getCanonicalTagId() != null) {
-                keywordIds.add(cluster.getCanonicalTagId());
-            }
-        }
-        Map<UUID, KeywordEntity> keywordMap = new HashMap<>();
-        if (!keywordIds.isEmpty()) {
-            for (KeywordEntity keyword : keywordRepository.findAllById(keywordIds)) {
-                keywordMap.put(keyword.getKeywordId(), keyword);
             }
         }
 
@@ -145,12 +183,14 @@ public class CollectionQueryService {
                 responseCategoryId = cluster.getCategory().getCategoryId();
                 responseCategoryValue = cluster.getCategory().getName();
             }
+            int sizeCount = (cluster.getSizeCount() == null ? 0 : cluster.getSizeCount())
+                    + tempLinkCounts.getOrDefault(cluster.getClusterId(), 0);
             responses.add(new CollectionKeywordResponse(
                     responseCategoryId,
                     responseCategoryValue,
                     keyword.getKeywordId(),
                     keyword.getValue(),
-                    cluster.getSizeCount() == null ? 0 : cluster.getSizeCount()
+                    sizeCount
             ));
         }
         return new CollectionsResponse(responses);

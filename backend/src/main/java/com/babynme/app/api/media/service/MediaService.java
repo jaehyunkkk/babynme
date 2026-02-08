@@ -55,6 +55,8 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -439,6 +441,11 @@ public class MediaService {
             } else {
                 deleteStorageKeys(item.getStorageUrl(), item.getThumbUrl());
                 mediaFileRepository.save(buildMediaFile(mediaId, "REAR", rearOutcome.key, rearOutcome.thumbKey, now));
+            }
+
+            if ("SUCCESS".equals(rearOutcome.status)) {
+                // Defer vision analysis until after commit so updated URLs are visible.
+                enqueueVisionAnalysisAfterCommit(groupId, mediaId);
             }
         }
 
@@ -825,6 +832,22 @@ public class MediaService {
         String ts = CURSOR_FORMATTER.format(takenAt.atZoneSameInstant(ZoneOffset.UTC));
         return ts + "_" + mediaId;
     }
+
+    private void enqueueVisionAnalysisAfterCommit(UUID groupId, UUID mediaId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    aiEnqueueService.enqueueVisionAnalysis(groupId, mediaId);
+                    log.info("Enqueued vision analysis after commit. mediaId={}", mediaId);
+                }
+            });
+            return;
+        }
+        aiEnqueueService.enqueueVisionAnalysis(groupId, mediaId);
+        log.info("Enqueued vision analysis (no tx sync). mediaId={}", mediaId);
+    }
+
 
     private static Cursor parseCursor(String cursor) {
         String[] parts = cursor.split("_", 2);
