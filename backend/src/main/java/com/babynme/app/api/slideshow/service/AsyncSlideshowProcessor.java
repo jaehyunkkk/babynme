@@ -228,7 +228,11 @@ public class AsyncSlideshowProcessor {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
-                    log.debug("[FFmpeg] {}", line);
+                    if (line.contains("speed=")) {
+                        log.info("[FFmpeg Progress] {}", line);
+                    } else {
+                        log.debug("[FFmpeg] {}", line);
+                    }
                 }
             }
 
