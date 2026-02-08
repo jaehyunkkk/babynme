@@ -12,7 +12,7 @@ import com.babynme.app.domain.keyword.repository.KeywordEmbeddingJdbcRepository.
 import com.babynme.app.domain.keyword.repository.MediaKeywordRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,8 +25,7 @@ import java.util.UUID;
 @Service
 public class TempClusterLinkService {
     private static final Logger log = LoggerFactory.getLogger(TempClusterLinkService.class);
-    private static final int TOP_CLUSTER_LIMIT = 7;
-
+    
     private final GroupActiveRunRepository groupActiveRunRepository;
     private final ClusterRepository clusterRepository;
     private final EmbeddingModelRepository embeddingModelRepository;
@@ -58,19 +57,19 @@ public class TempClusterLinkService {
             return;
         }
 
-        List<ClusterEntity> clusters = clusterRepository.findTopByRunIdAndSizeCount(
-                activeRunId, 0, PageRequest.of(0, TOP_CLUSTER_LIMIT)
-        );
-        if (clusters.isEmpty()) {
-            log.info("Temp link skipped: no clusters. groupId={}, mediaId={}", groupId, mediaId);
-            return;
-        }
-
         EmbeddingModelEntity model = embeddingModelRepository
                 .findTopByModalityOrderByCreatedAtDesc("text")
                 .orElse(null);
         if (model == null) {
             log.info("Temp link skipped: no embedding model. groupId={}, mediaId={}", groupId, mediaId);
+            return;
+        }
+
+        List<ClusterEntity> clusters = clusterRepository.findTopByRunIdAndSizeCount(
+                activeRunId, 0, Pageable.unpaged()
+        );
+        if (clusters.isEmpty()) {
+            log.info("Temp link skipped: no clusters. groupId={}, mediaId={}", groupId, mediaId);
             return;
         }
 
@@ -100,13 +99,17 @@ public class TempClusterLinkService {
                     groupId, mediaId, bestCluster.getClusterId(), bestCluster.getCanonicalTagId(), bestMatch.score);
         }
 
+        saveTempLink(groupId, mediaId, activeRunId, bestCluster);
+    }
+
+    private void saveTempLink(UUID groupId, UUID mediaId, UUID activeRunId, ClusterEntity cluster) {
         tempLinkRepository.deleteByMediaId(mediaId);
 
         MediaClusterTempLinkEntity link = new MediaClusterTempLinkEntity();
         link.setTempLinkId(UUID.randomUUID());
         link.setGroupId(groupId);
         link.setMediaId(mediaId);
-        link.setClusterId(bestCluster.getClusterId());
+        link.setClusterId(cluster.getClusterId());
         link.setRunId(activeRunId);
         link.setCreatedAt(OffsetDateTime.now());
         tempLinkRepository.save(link);

@@ -193,9 +193,22 @@ public class ClusteringBatchService {
                     .limit(TOP_K)
                     .map(m -> m.keywordId)
                     .toList();
-            long score = topKeywordIds.isEmpty()
-                    ? 0
-                    : mediaKeywordRepository.countDistinctMediaIdsByKeywordIds(topKeywordIds);
+            long score = 0;
+            if (!topKeywordIds.isEmpty()) {
+                Set<UUID> mediaIds = new HashSet<>(
+                        mediaKeywordRepository.findDistinctActiveMediaIdsByKeywordIds(topKeywordIds)
+                );
+                if (previousRunId != null && canonicalTagId != null) {
+                    clusterRepository.findByRunIdAndCanonicalTagId(previousRunId, canonicalTagId)
+                            .ifPresent(prevCluster -> mediaIds.addAll(
+                                    tempLinkRepository.findDistinctActiveMediaIdsByClusterIdAndRunId(
+                                            prevCluster.getClusterId(),
+                                            previousRunId
+                                    )
+                            ));
+                }
+                score = mediaIds.size();
+            }
 
             ClusterEntity cluster = new ClusterEntity();
             cluster.setClusterId(clusterId);

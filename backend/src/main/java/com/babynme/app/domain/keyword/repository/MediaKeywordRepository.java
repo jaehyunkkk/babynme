@@ -20,6 +20,14 @@ public interface MediaKeywordRepository extends JpaRepository<MediaKeywordEntity
     List<UUID> findDistinctMediaIdsByKeywordIds(@Param("keywordIds") Collection<UUID> keywordIds);
 
     @Query("""
+        select distinct mk.mediaId from MediaKeywordEntity mk
+        join MediaItemEntity m on m.mediaId = mk.mediaId
+        where mk.keywordId in :keywordIds
+          and m.deletedAt is null
+        """)
+    List<UUID> findDistinctActiveMediaIdsByKeywordIds(@Param("keywordIds") Collection<UUID> keywordIds);
+
+    @Query("""
         select count(distinct mk.mediaId) from MediaKeywordEntity mk
         where mk.keywordId in :keywordIds
         """)

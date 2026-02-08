@@ -14,9 +14,11 @@ public interface ClusterRepository extends JpaRepository<ClusterEntity, UUID> {
     @Query("""
         select c from ClusterEntity c
         left join fetch c.category
+        left join com.babynme.app.domain.keyword.entity.KeywordEntity k
+          on k.keywordId = c.canonicalTagId
         where c.runId = :runId
           and c.sizeCount >= :minSize
-        order by c.sizeCount desc
+        order by c.sizeCount desc, k.value asc
         """)
     List<ClusterEntity> findTopByRunIdAndSizeCount(
             @Param("runId") UUID runId,

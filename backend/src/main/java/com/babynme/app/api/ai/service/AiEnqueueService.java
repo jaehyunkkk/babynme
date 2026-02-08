@@ -53,4 +53,13 @@ public class AiEnqueueService {
             log.warn("Caption keyword analysis failed for mediaId={}", mediaId, e);
         }
     }
+
+    @Async
+    public void enqueueVisionAnalysis(UUID groupId, UUID mediaId) {
+        try {
+            visionKeywordService.analyze(groupId, mediaId);
+        } catch (Exception e) {
+            log.warn("Vision keyword analysis failed for mediaId={}", mediaId, e);
+        }
+    }
 }
