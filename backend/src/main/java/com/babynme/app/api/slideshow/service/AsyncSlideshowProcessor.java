@@ -211,6 +211,8 @@ public class AsyncSlideshowProcessor {
 
             command.add("-c:v");
             command.add("libx264");
+            command.add("-threads");
+            command.add("0");
             command.add("-pix_fmt");
             command.add("yuv420p");
             command.add("-r");
